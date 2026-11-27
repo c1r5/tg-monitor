@@ -1,0 +1,37 @@
+package module
+
+import (
+	"fmt"
+
+	"github.com/c1r5/tg-feed/core/contracts"
+)
+
+// ModuleOptions holds dependencies a module may receive.
+// A nil field means the module does not use that dependency.
+// A module that requires it fails at construction.
+type ModuleOptions struct {
+	Session contracts.SessionReader
+}
+
+type Field string
+
+const (
+	FieldSession Field = "session"
+)
+
+// Require returns an error naming the first missing required field.
+func (o ModuleOptions) Require(fields ...Field) error {
+	for _, field := range fields {
+		var missing bool
+		switch field {
+		case FieldSession:
+			missing = o.Session == nil
+		default:
+			return fmt.Errorf("campo %s desconhecido", field)
+		}
+		if missing {
+			return fmt.Errorf("módulo sem %s", field)
+		}
+	}
+	return nil
+}

@@ -1,10 +1,29 @@
 package session
 
-import "github.com/c1r5/tg-feed/internal/models"
+import (
+	"github.com/c1r5/tg-feed/pkgs/module"
+	"github.com/spf13/cobra"
+)
 
-type SessionModule struct {
+// Module is the session command and its subcommands.
+type Module struct {
+	command *cobra.Command
 }
 
-func NewSessionModule(opts *models.ModuleOptions) *SessionModule {
-	return &SessionModule{}
+// NewModule builds the session command. Missing required options panic at construction.
+func NewModule(opts module.ModuleOptions) *Module {
+	if err := opts.Require(module.FieldSession); err != nil {
+		panic(err)
+	}
+	command := &cobra.Command{
+		Use:   "session",
+		Short: "Session management",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+	return &Module{command: command}
 }
+
+func (m *Module) Command() *cobra.Command { return m.command }
