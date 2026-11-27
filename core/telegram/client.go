@@ -129,6 +129,9 @@ func (c *TelegramClient) openSession(ctx context.Context, opts Options) (*boltSe
 		return nil, 0, "", err
 	}
 	if _, err := os.Stat(path); err != nil {
+		if os.IsNotExist(err) {
+			return nil, 0, "", ErrUnauthorized
+		}
 		return nil, 0, "", fmt.Errorf("sessão %s: %w", path, err)
 	}
 

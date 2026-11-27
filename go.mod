@@ -8,6 +8,7 @@ require (
 	github.com/iyear/tdl/core v0.20.4
 	github.com/spf13/cobra v1.10.2
 	go.etcd.io/bbolt v1.3.10
+	golang.org/x/term v0.45.0
 )
 
 require (
