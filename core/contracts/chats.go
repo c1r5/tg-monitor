@@ -11,4 +11,7 @@ type ChatStore interface {
 	Migrate(ctx context.Context) error
 	InsertPending(ctx context.Context, link string, now int64) (model.Chat, error)
 	Get(ctx context.Context, id int64) (model.Chat, error)
+	List(ctx context.Context) ([]model.Chat, error)
+	UpsertMember(ctx context.Context, peer model.Peer, now int64) (model.Chat, error)
+	MarkMissingLeft(ctx context.Context, seen []model.Peer, now int64) error
 }

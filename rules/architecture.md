@@ -8,7 +8,7 @@ core/contracts/      # portas
 core/telegram/       # gotd + sessão tdl (bolt)
 core/postgres/       # tabela chats
 core/model/          # tipos de domínio compartilhados
-internal/<feature>/  # módulo de feature
+internal/monitor/    # rodada que grava os chats da sessão
 pkgs/module/         # ModuleOptions e Require
 ```
 

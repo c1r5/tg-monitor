@@ -79,6 +79,75 @@ func (s *Store) InsertPending(ctx context.Context, link string, now int64) (mode
 	return chat, nil
 }
 
+// List returns every chat, oldest id first.
+func (s *Store) List(ctx context.Context) ([]model.Chat, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+chatColumns+` FROM chats ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("listar chats: %w", err)
+	}
+	defer rows.Close()
+	var out []model.Chat
+	for rows.Next() {
+		chat, err := scanChat(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, chat)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpsertMember inserts a membership or refreshes the peer columns of the existing row.
+func (s *Store) UpsertMember(ctx context.Context, peer model.Peer, now int64) (model.Chat, error) {
+	row := s.pool.QueryRow(ctx, `
+		INSERT INTO chats (link, status, peer_id, peer_type, access_hash, title, username, created_at, updated_at)
+		VALUES ('', $1, $2, $3, $4, $5, $6, $7, $7)
+		ON CONFLICT (peer_type, peer_id) WHERE peer_id IS NOT NULL
+		DO UPDATE SET
+			status = EXCLUDED.status,
+			access_hash = EXCLUDED.access_hash,
+			title = EXCLUDED.title,
+			username = EXCLUDED.username,
+			last_error = '',
+			updated_at = EXCLUDED.updated_at
+		RETURNING `+chatColumns,
+		model.StatusActive, peer.ID, peer.Type, peer.AccessHash, peer.Title, peer.Username, now,
+	)
+	chat, err := scanChat(row)
+	if err != nil {
+		return model.Chat{}, fmt.Errorf("gravar membro: %w", err)
+	}
+	return chat, nil
+}
+
+// MarkMissingLeft sets active rows whose peer is absent from seen to left.
+func (s *Store) MarkMissingLeft(ctx context.Context, seen []model.Peer, now int64) error {
+	types := make([]string, len(seen))
+	ids := make([]int64, len(seen))
+	for i, peer := range seen {
+		types[i] = peer.Type
+		ids[i] = peer.ID
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE chats
+		SET status = $1, updated_at = $2
+		WHERE status = $3
+		  AND peer_id IS NOT NULL
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM unnest($4::text[], $5::bigint[]) AS seen(peer_type, peer_id)
+			WHERE seen.peer_type = chats.peer_type AND seen.peer_id = chats.peer_id
+		  )
+	`, model.StatusLeft, now, model.StatusActive, types, ids)
+	if err != nil {
+		return fmt.Errorf("marcar saída: %w", err)
+	}
+	return nil
+}
+
 // Get reads one chat by its internal id.
 func (s *Store) Get(ctx context.Context, id int64) (model.Chat, error) {
 	row := s.pool.QueryRow(ctx, `SELECT `+chatColumns+` FROM chats WHERE id = $1`, id)

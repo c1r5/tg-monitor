@@ -11,12 +11,16 @@ import (
 // A module that requires it fails at construction.
 type ModuleOptions struct {
 	Session contracts.SessionReader
+	Store   contracts.ChatStore
+	Dialogs contracts.DialogSource
 }
 
 type Field string
 
 const (
 	FieldSession Field = "session"
+	FieldStore   Field = "store"
+	FieldDialogs Field = "dialogs"
 )
 
 // Require returns an error naming the first missing required field.
@@ -26,6 +30,10 @@ func (o ModuleOptions) Require(fields ...Field) error {
 		switch field {
 		case FieldSession:
 			missing = o.Session == nil
+		case FieldStore:
+			missing = o.Store == nil
+		case FieldDialogs:
+			missing = o.Dialogs == nil
 		default:
 			return fmt.Errorf("campo %s desconhecido", field)
 		}

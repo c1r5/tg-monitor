@@ -5,7 +5,12 @@ import (
 	"fmt"
 	"os"
 
+	"time"
+
 	"github.com/c1r5/tg-monitor/core/postgres"
+	"github.com/c1r5/tg-monitor/core/telegram"
+	"github.com/c1r5/tg-monitor/internal/monitor"
+	"github.com/c1r5/tg-monitor/pkgs/module"
 	"github.com/spf13/cobra"
 )
 
@@ -30,7 +35,7 @@ func Run(args []string) error {
 			if sessionPath == "" {
 				return fmt.Errorf("session obrigatória")
 			}
-			return start(context.Background())
+			return start(context.Background(), sessionPath)
 		},
 	}
 	root.Flags().StringVar(&sessionPath, "session", "", "caminho do bolt da sessão tdl")
@@ -40,7 +45,7 @@ func Run(args []string) error {
 	return root.Execute()
 }
 
-func start(ctx context.Context) error {
+func start(ctx context.Context, sessionPath string) error {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		return fmt.Errorf("DATABASE_URL obrigatória")
@@ -50,5 +55,18 @@ func start(ctx context.Context) error {
 		return err
 	}
 	defer store.Close()
-	return store.Migrate(ctx)
+	if err := store.Migrate(ctx); err != nil {
+		return err
+	}
+	return serve(ctx, sessionPath, store)
 }
+
+func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store) error {
+	client := telegram.NewTelegramClient(nil)
+	client.Configure(telegram.Options{Path: sessionPath})
+	mod := monitor.NewModule(module.ModuleOptions{Store: store, Dialogs: client})
+	return mod.Run(ctx, time.Now().Unix())
+}
+
+// serve is the pass after migration. Tests replace it.
+var serve = defaultServe

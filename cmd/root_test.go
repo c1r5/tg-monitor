@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/c1r5/tg-monitor/core/postgres"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -21,6 +22,9 @@ func TestSessionFlag(t *testing.T) {
 	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default")}); err == nil {
 		t.Fatal("DATABASE_URL ausente: erro ausente")
 	}
+	previous := serve
+	serve = func(context.Context, string, *postgres.Store) error { return nil }
+	t.Cleanup(func() { serve = previous })
 	t.Setenv("DATABASE_URL", cmdDatabase(t))
 	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default")}); err != nil {
 		t.Fatal(err)
