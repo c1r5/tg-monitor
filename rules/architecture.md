@@ -1,35 +1,37 @@
-# Arquitetura do tg-feed
+# Arquitetura do tg-monitor
 
 ## Layout
 
 ```text
-cmd/                 # Cobra e composição
+cmd/                 # composição e a flag --session
 core/contracts/      # portas
 core/telegram/       # gotd + sessão tdl (bolt)
 core/model/          # tipos de domínio compartilhados
-internal/<feature>/  # módulo de feature (ex.: session)
+internal/<feature>/  # módulo de feature
 pkgs/module/         # ModuleOptions e Require
 ```
 
 ## Direção de dependência
 
-- `cmd` monta concretos e registra módulos.
+- `cmd` monta os concretos e inicia o processo.
 - `internal/<feature>` depende de portas em `core/contracts`, não de `core/telegram`.
-- `core/telegram` implementa as portas.
-- Um feature não importa outro feature; compartilha só via `core/` ou `pkgs/`.
+- `core/telegram` implementa as portas de sessão.
+- Um feature não importa outro feature. O que é compartilhado fica em `core/` ou `pkgs/`.
 
 ## Interfaces primeiro
 
-Antes de uma implementação concreta, declare a porta que o use case precisa. A porta lista só os métodos usados. Métodos de fluxos futuros (QR, broker) entram quando o fluxo existir.
+Antes de uma implementação concreta, declare a porta que o use case precisa. A porta lista só os métodos usados. Método de um fluxo que ainda não existe entra quando esse fluxo existir.
 
 ## Módulos
 
-Cada feature em `internal/<nome>` expõe `NewModule(opts)` e `Command() *cobra.Command`. `ModuleOptions` carrega as dependências; `Require` falha na montagem se faltar campo obrigatório (panic).
+Cada feature em `internal/<nome>` expõe `NewModule(opts)`. `ModuleOptions` carrega as dependências. `Require` falha na montagem se faltar campo obrigatório (panic).
+
+O binário não tem subcomando. A raiz lê `--session` e chama o serviço.
 
 ## Composição
 
-Só `cmd` liga porta ↔ implementação. Sem container de DI.
+Só `cmd` liga porta e implementação. Sem container de injeção.
 
 ## Erros
 
-Erros de domínio tipados ficam em `core` (ex.: `ErrUnauthorized`). O módulo de feature interpreta esses erros para a saída CLI.
+Erros de domínio tipados ficam em `core` (ex.: `ErrUnauthorized`). O processo devolve esse erro na saída.

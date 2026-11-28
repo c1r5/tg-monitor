@@ -3,7 +3,7 @@ package module
 import (
 	"fmt"
 
-	"github.com/c1r5/tg-feed/core/contracts"
+	"github.com/c1r5/tg-monitor/core/contracts"
 )
 
 // ModuleOptions holds dependencies a module may receive.

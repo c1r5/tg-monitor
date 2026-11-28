@@ -1,4 +1,4 @@
-module github.com/c1r5/tg-feed
+module github.com/c1r5/tg-monitor
 
 go 1.25.8
 
