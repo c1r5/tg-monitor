@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
-
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/c1r5/tg-monitor/core/broker"
@@ -36,7 +37,9 @@ func Run(args []string) error {
 			if sessionPath == "" {
 				return fmt.Errorf("session obrigatória")
 			}
-			return start(context.Background(), sessionPath)
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+			return start(ctx, sessionPath)
 		},
 	}
 	root.Flags().StringVar(&sessionPath, "session", "", "caminho do bolt da sessão tdl")
@@ -81,7 +84,12 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 		History:   client,
 		Publisher: feed,
 	})
-	return mod.Run(ctx, time.Now().Unix())
+	return monitor.Loop(ctx, monitor.Hourly(ctx), func(ctx context.Context) error {
+		if err := mod.Run(ctx, time.Now().Unix()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		return nil
+	})
 }
 
 // serve is the pass after migration. Tests replace it.

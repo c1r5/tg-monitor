@@ -27,7 +27,7 @@ Antes de uma implementação concreta, declare a porta que o use case precisa. A
 
 Cada feature em `internal/<nome>` expõe `NewModule(opts)`. `ModuleOptions` carrega as dependências. `Require` falha na montagem se faltar campo obrigatório (panic).
 
-O binário não tem subcomando. A raiz lê `--session` e chama o serviço.
+O binário não tem subcomando. A raiz lê `--session` e chama o serviço. A rodada roda na subida e de novo a cada 1 hora. O disparo seguinte espera a rodada que ainda está em andamento.
 
 ## Composição
 

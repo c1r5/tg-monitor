@@ -21,5 +21,20 @@ services:
     ports:
       - "42229:4222"
 
+  tg-monitor:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-tgmonitor}:${POSTGRES_PASSWORD:-tgmonitor}@postgres:5432/${POSTGRES_DB:-tgmonitor}?sslmode=disable
+      NATS_URL: nats://nats:4222
+    volumes:
+      - ${HOME}/.tdl/data/default:/session/default
+    command: ["--session", "/session/default"]
+
 volumes:
   postgres_data:
