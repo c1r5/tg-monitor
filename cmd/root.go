@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 
+	"github.com/c1r5/tg-monitor/core/postgres"
 	"github.com/spf13/cobra"
 )
 
@@ -28,7 +30,7 @@ func Run(args []string) error {
 			if sessionPath == "" {
 				return fmt.Errorf("session obrigatória")
 			}
-			return nil
+			return start(context.Background())
 		},
 	}
 	root.Flags().StringVar(&sessionPath, "session", "", "caminho do bolt da sessão tdl")
@@ -36,4 +38,17 @@ func Run(args []string) error {
 	root.SetOut(os.Stdout)
 	root.SetErr(os.Stderr)
 	return root.Execute()
+}
+
+func start(ctx context.Context) error {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		return fmt.Errorf("DATABASE_URL obrigatória")
+	}
+	store, err := postgres.Open(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	return store.Migrate(ctx)
 }

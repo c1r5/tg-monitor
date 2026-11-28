@@ -1,0 +1,112 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/c1r5/tg-monitor/core/model"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const chatColumns = `id, link, status, peer_id, peer_type, access_hash, title, username, description, last_message_id, last_message_at, last_checked_at, last_error, created_at, updated_at`
+
+const migrateSQL = `
+CREATE TABLE IF NOT EXISTS chats (
+	id bigserial PRIMARY KEY,
+	link text NOT NULL DEFAULT '',
+	status text NOT NULL,
+	peer_id bigint,
+	peer_type text NOT NULL DEFAULT '',
+	access_hash bigint NOT NULL DEFAULT 0,
+	title text NOT NULL DEFAULT '',
+	username text NOT NULL DEFAULT '',
+	description text NOT NULL DEFAULT '',
+	last_message_id bigint NOT NULL DEFAULT 0,
+	last_message_at bigint,
+	last_checked_at bigint,
+	last_error text NOT NULL DEFAULT '',
+	created_at bigint NOT NULL,
+	updated_at bigint NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS chats_link_uidx ON chats (link) WHERE link <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS chats_peer_uidx ON chats (peer_type, peer_id) WHERE peer_id IS NOT NULL;
+`
+
+// Store is the Postgres implementation of the chat repository.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+// Open connects to dsn and checks the server.
+func Open(ctx context.Context, dsn string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("postgres: %w", err)
+	}
+	return &Store{pool: pool}, nil
+}
+
+// Close releases the pool.
+func (s *Store) Close() {
+	s.pool.Close()
+}
+
+// Migrate creates chats when it is missing.
+func (s *Store) Migrate(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, migrateSQL); err != nil {
+		return fmt.Errorf("migrar chats: %w", err)
+	}
+	return nil
+}
+
+// InsertPending writes a row that still has to be joined.
+func (s *Store) InsertPending(ctx context.Context, link string, now int64) (model.Chat, error) {
+	row := s.pool.QueryRow(ctx, `
+		INSERT INTO chats (link, status, created_at, updated_at)
+		VALUES ($1, $2, $3, $3)
+		RETURNING `+chatColumns,
+		link, model.StatusPending, now,
+	)
+	chat, err := scanChat(row)
+	if err != nil {
+		return model.Chat{}, fmt.Errorf("inserir chat: %w", err)
+	}
+	return chat, nil
+}
+
+// Get reads one chat by its internal id.
+func (s *Store) Get(ctx context.Context, id int64) (model.Chat, error) {
+	row := s.pool.QueryRow(ctx, `SELECT `+chatColumns+` FROM chats WHERE id = $1`, id)
+	chat, err := scanChat(row)
+	if err != nil {
+		return model.Chat{}, fmt.Errorf("chat %d: %w", id, err)
+	}
+	return chat, nil
+}
+
+func scanChat(row pgx.Row) (model.Chat, error) {
+	var chat model.Chat
+	err := row.Scan(
+		&chat.ID,
+		&chat.Link,
+		&chat.Status,
+		&chat.PeerID,
+		&chat.PeerType,
+		&chat.AccessHash,
+		&chat.Title,
+		&chat.Username,
+		&chat.Description,
+		&chat.LastMessageID,
+		&chat.LastMessageAt,
+		&chat.LastCheckedAt,
+		&chat.LastError,
+		&chat.CreatedAt,
+		&chat.UpdatedAt,
+	)
+	return chat, err
+}
