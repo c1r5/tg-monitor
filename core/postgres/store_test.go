@@ -5,7 +5,8 @@ import (
 	"testing"
 
 	"github.com/c1r5/tg-monitor/core/model"
-	"github.com/jackc/pgx/v5"
+	pgdriver "gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 func TestInsertPending(t *testing.T) {
@@ -19,7 +20,7 @@ func TestInsertPending(t *testing.T) {
 	if err := store.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.pool.Exec(ctx, `TRUNCATE chats RESTART IDENTITY`); err != nil {
+	if err := store.db.Exec(`TRUNCATE chats RESTART IDENTITY`).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,17 +58,21 @@ func TestInsertPending(t *testing.T) {
 func testDatabase(t *testing.T, name string) string {
 	t.Helper()
 	ctx := context.Background()
-	admin, err := pgx.Connect(ctx, "postgres://tgmonitor:tgmonitor@127.0.0.1:54329/postgres?sslmode=disable")
+	admin, err := gorm.Open(pgdriver.Open("postgres://tgmonitor:tgmonitor@127.0.0.1:54329/postgres?sslmode=disable"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { admin.Close(ctx) })
+	sqlDB, err := admin.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
 	var exists bool
-	if err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&exists); err != nil {
+	if err := admin.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = ?)`, name).Scan(&exists).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !exists {
-		if _, err := admin.Exec(ctx, `CREATE DATABASE `+name); err != nil {
+		if err := admin.Exec(`CREATE DATABASE ` + name).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

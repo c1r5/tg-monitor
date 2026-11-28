@@ -10,7 +10,8 @@ import (
 	"github.com/c1r5/tg-monitor/core/model"
 	"github.com/c1r5/tg-monitor/core/postgres"
 	"github.com/c1r5/tg-monitor/pkgs/module"
-	"github.com/jackc/pgx/v5"
+	pgdriver "gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 func TestRound(t *testing.T) {
@@ -255,22 +256,27 @@ func peerRow(t *testing.T, rows []model.Chat, kind string, id int64) model.Chat 
 func openRoundDB(t *testing.T) *postgres.Store {
 	t.Helper()
 	ctx := context.Background()
-	admin, err := pgx.Connect(ctx, "postgres://tgmonitor:tgmonitor@127.0.0.1:54329/postgres?sslmode=disable")
+	admin, err := gorm.Open(pgdriver.Open("postgres://tgmonitor:tgmonitor@127.0.0.1:54329/postgres?sslmode=disable"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { admin.Close(ctx) })
+	sqlDB, err := admin.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
 	const name = "tgmonitor_round"
 	var exists bool
-	if err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&exists); err != nil {
+	if err := admin.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = ?)`, name).Scan(&exists).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !exists {
-		if _, err := admin.Exec(ctx, `CREATE DATABASE `+name); err != nil {
+		if err := admin.Exec(`CREATE DATABASE ` + name).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	store, err := postgres.Open(ctx, "postgres://tgmonitor:tgmonitor@127.0.0.1:54329/"+name+"?sslmode=disable")
+	dsn := "postgres://tgmonitor:tgmonitor@127.0.0.1:54329/" + name + "?sslmode=disable"
+	store, err := postgres.Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,12 +284,16 @@ func openRoundDB(t *testing.T) *postgres.Store {
 	if err := store.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := pgx.Connect(ctx, "postgres://tgmonitor:tgmonitor@127.0.0.1:54329/"+name+"?sslmode=disable")
+	db, err := gorm.Open(pgdriver.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `TRUNCATE chats RESTART IDENTITY`); err != nil {
+	truncate, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer truncate.Close()
+	if err := db.Exec(`TRUNCATE chats RESTART IDENTITY`).Error; err != nil {
 		t.Fatal(err)
 	}
 	return store
