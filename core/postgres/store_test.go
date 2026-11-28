@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/c1r5/tg-monitor/core/model"
@@ -19,6 +20,35 @@ func TestInsertPending(t *testing.T) {
 	t.Cleanup(store.Close)
 	if err := store.Migrate(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if err := migrations.Rollback(store.db, schemaVersion, 0); err != nil {
+		t.Fatal(err)
+	}
+	if chatsTable(t, store) {
+		t.Fatal("chats ainda existe depois do Down")
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !chatsTable(t, store) {
+		t.Fatal("chats ausente")
+	}
+	gotColumns := columnNames(t, store)
+	wantColumns := []string{
+		"access_hash", "created_at", "description", "id", "last_checked_at", "last_error",
+		"last_message_at", "last_message_id", "link", "peer_id", "peer_type", "status",
+		"title", "updated_at", "username",
+	}
+	if !slices.Equal(gotColumns, wantColumns) {
+		t.Fatalf("colunas: %v", gotColumns)
+	}
+	gotIndexes := indexNames(t, store)
+	wantIndexes := []string{"chats_link_uidx", "chats_peer_uidx", "chats_pkey"}
+	if !slices.Equal(gotIndexes, wantIndexes) {
+		t.Fatalf("índices: %v", gotIndexes)
 	}
 	if err := store.db.Exec(`TRUNCATE chats RESTART IDENTITY`).Error; err != nil {
 		t.Fatal(err)
@@ -53,6 +83,36 @@ func TestInsertPending(t *testing.T) {
 	if got.CreatedAt != now || got.UpdatedAt != now {
 		t.Fatalf("datas: %+v", got)
 	}
+}
+
+func chatsTable(t *testing.T, store *Store) bool {
+	t.Helper()
+	var count int64
+	err := store.db.Raw(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'chats'`).Scan(&count).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	return count == 1
+}
+
+func columnNames(t *testing.T, store *Store) []string {
+	t.Helper()
+	var names []string
+	err := store.db.Raw(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'chats' ORDER BY column_name`).Scan(&names).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+func indexNames(t *testing.T, store *Store) []string {
+	t.Helper()
+	var names []string
+	err := store.db.Raw(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'chats' ORDER BY indexname`).Scan(&names).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
 }
 
 func testDatabase(t *testing.T, name string) string {

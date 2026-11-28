@@ -6,7 +6,7 @@
 cmd/                 # composição e a flag --session
 core/contracts/      # portas
 core/telegram/       # gotd + sessão tdl (bolt)
-core/postgres/       # tabela chats
+core/postgres/       # tabela chats, GORM e dbamig
 core/model/          # tipos de domínio compartilhados
 internal/monitor/    # rodada que grava os chats da sessão
 pkgs/module/         # ModuleOptions e Require

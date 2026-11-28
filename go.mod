@@ -3,6 +3,7 @@ module github.com/c1r5/tg-monitor
 go 1.25.8
 
 require (
+	github.com/c1r5/dbamig v0.0.0-20261128144642-fdc5f27fa488
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/gotd/td v0.140.0
 	github.com/iyear/tdl/core v0.20.4

@@ -15,29 +15,6 @@ import (
 
 const chatReturning = `id, link, status, peer_id, peer_type, access_hash, title, username, description, last_message_id, last_message_at, last_checked_at, last_error, created_at, updated_at`
 
-const createChatsSQL = `
-CREATE TABLE IF NOT EXISTS chats (
-	id bigserial PRIMARY KEY,
-	link text NOT NULL DEFAULT '',
-	status text NOT NULL,
-	peer_id bigint,
-	peer_type text NOT NULL DEFAULT '',
-	access_hash bigint NOT NULL DEFAULT 0,
-	title text NOT NULL DEFAULT '',
-	username text NOT NULL DEFAULT '',
-	description text NOT NULL DEFAULT '',
-	last_message_id bigint NOT NULL DEFAULT 0,
-	last_message_at bigint,
-	last_checked_at bigint,
-	last_error text NOT NULL DEFAULT '',
-	created_at bigint NOT NULL,
-	updated_at bigint NOT NULL
-)`
-
-const createLinkIndexSQL = `CREATE UNIQUE INDEX IF NOT EXISTS chats_link_uidx ON chats (link) WHERE link <> ''`
-
-const createPeerIndexSQL = `CREATE UNIQUE INDEX IF NOT EXISTS chats_peer_uidx ON chats (peer_type, peer_id) WHERE peer_id IS NOT NULL`
-
 // chatRow is the chats table. model.Chat stays free of GORM tags.
 type chatRow struct {
 	ID            int64 `gorm:"primaryKey;autoIncrement"`
@@ -112,13 +89,10 @@ func (s *Store) Close() {
 	_ = sqlDB.Close()
 }
 
-// Migrate creates chats when it is missing.
+// Migrate applies the chats schema up to schemaVersion.
 func (s *Store) Migrate(ctx context.Context) error {
-	statements := []string{createChatsSQL, createLinkIndexSQL, createPeerIndexSQL}
-	for _, statement := range statements {
-		if err := s.db.WithContext(ctx).Exec(statement).Error; err != nil {
-			return fmt.Errorf("migrar chats: %w", err)
-		}
+	if err := migrations.Run(s.db.WithContext(ctx), schemaVersion); err != nil {
+		return fmt.Errorf("migrar chats: %w", err)
 	}
 	return nil
 }
