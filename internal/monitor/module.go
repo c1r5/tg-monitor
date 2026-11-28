@@ -10,17 +10,25 @@ import (
 
 // Module syncs the session membership into chats.
 type Module struct {
-	store   contracts.ChatStore
-	dialogs contracts.DialogSource
-	joiner  contracts.Joiner
+	store     contracts.ChatStore
+	dialogs   contracts.DialogSource
+	joiner    contracts.Joiner
+	history   contracts.HistorySource
+	publisher contracts.Publisher
 }
 
 // NewModule builds the monitor. Missing required options panic at construction.
 func NewModule(opts module.ModuleOptions) *Module {
-	if err := opts.Require(module.FieldStore, module.FieldDialogs, module.FieldJoiner); err != nil {
+	if err := opts.Require(module.FieldStore, module.FieldDialogs, module.FieldJoiner, module.FieldHistory, module.FieldPublisher); err != nil {
 		panic(err)
 	}
-	return &Module{store: opts.Store, dialogs: opts.Dialogs, joiner: opts.Joiner}
+	return &Module{
+		store:     opts.Store,
+		dialogs:   opts.Dialogs,
+		joiner:    opts.Joiner,
+		history:   opts.History,
+		publisher: opts.Publisher,
+	}
 }
 
 // Run records the current dialogs and marks missing active chats as left.
@@ -42,7 +50,64 @@ func (m *Module) Run(ctx context.Context, now int64) error {
 	if err := m.store.MarkMissingLeft(ctx, members, now); err != nil {
 		return err
 	}
-	return m.joinPending(ctx, now)
+	if err := m.joinPending(ctx, now); err != nil {
+		return err
+	}
+	return m.publishNew(ctx, now)
+}
+
+func (m *Module) publishNew(ctx context.Context, now int64) error {
+	rows, err := m.store.ListActive(ctx)
+	if err != nil {
+		return err
+	}
+	for _, chat := range rows {
+		baseline := chat.LastCheckedAt == nil
+		page, err := m.history.After(ctx, chat, chat.LastMessageID, baseline)
+		if err != nil {
+			return err
+		}
+		if baseline {
+			if err := m.store.SaveWatermark(ctx, chat.ID, page.NewestID, page.NewestAt, now, ""); err != nil {
+				return err
+			}
+			continue
+		}
+		lastID := chat.LastMessageID
+		var lastAt int64
+		if chat.LastMessageAt != nil {
+			lastAt = *chat.LastMessageAt
+		}
+		failed := false
+		for _, msg := range page.Messages {
+			body := model.Published{
+				MessageID:     msg.ID,
+				Date:          msg.Date,
+				Text:          msg.Text,
+				HasAttachment: msg.HasAttachment,
+				PeerID:        *chat.PeerID,
+				PeerType:      chat.PeerType,
+				Title:         chat.Title,
+				Username:      chat.Username,
+			}
+			if err := m.publisher.Publish(ctx, body); err != nil {
+				if err := m.store.SaveWatermark(ctx, chat.ID, lastID, lastAt, now, err.Error()); err != nil {
+					return err
+				}
+				failed = true
+				break
+			}
+			lastID = msg.ID
+			lastAt = msg.Date
+		}
+		if failed {
+			continue
+		}
+		if err := m.store.SaveWatermark(ctx, chat.ID, lastID, lastAt, now, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Module) joinPending(ctx context.Context, now int64) error {

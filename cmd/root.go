@@ -7,6 +7,7 @@ import (
 
 	"time"
 
+	"github.com/c1r5/tg-monitor/core/broker"
 	"github.com/c1r5/tg-monitor/core/postgres"
 	"github.com/c1r5/tg-monitor/core/telegram"
 	"github.com/c1r5/tg-monitor/internal/monitor"
@@ -62,9 +63,24 @@ func start(ctx context.Context, sessionPath string) error {
 }
 
 func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store) error {
+	natsURL := os.Getenv("NATS_URL")
+	if natsURL == "" {
+		return fmt.Errorf("NATS_URL obrigatória")
+	}
+	feed, err := broker.Open(ctx, natsURL)
+	if err != nil {
+		return err
+	}
+	defer feed.Close()
 	client := telegram.NewTelegramClient(nil)
 	client.Configure(telegram.Options{Path: sessionPath})
-	mod := monitor.NewModule(module.ModuleOptions{Store: store, Dialogs: client, Joiner: client})
+	mod := monitor.NewModule(module.ModuleOptions{
+		Store:     store,
+		Dialogs:   client,
+		Joiner:    client,
+		History:   client,
+		Publisher: feed,
+	})
 	return mod.Run(ctx, time.Now().Unix())
 }
 

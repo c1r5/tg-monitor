@@ -2,8 +2,10 @@ package monitor
 
 import (
 	"context"
-	"errors"
+	"strconv"
 	"testing"
+
+	"errors"
 
 	"github.com/c1r5/tg-monitor/core/model"
 	"github.com/c1r5/tg-monitor/core/postgres"
@@ -26,6 +28,11 @@ func TestRound(t *testing.T) {
 			{ID: 2, Type: model.PeerChannel, AccessHash: 88, Title: "Mega"},
 			{ID: 4, Type: "user", Title: "Alice"},
 		},
+		{
+			{ID: 1, Type: model.PeerChannel, AccessHash: 99, Title: "A2", Username: "news"},
+			{ID: 2, Type: model.PeerChannel, AccessHash: 88, Title: "Mega"},
+			{ID: 8, Type: model.PeerChannel, AccessHash: 77, Title: "Sala", Username: "usuario"},
+		},
 	}}
 	joiner := &fakeJoiner{
 		peers: map[string]model.Peer{
@@ -35,7 +42,33 @@ func TestRound(t *testing.T) {
 		about: map[string]string{"InviteHash": "sobre", "usuario": "sala"},
 		fail:  map[string]error{"badhash": errors.New("convite recusado")},
 	}
-	mod := NewModule(module.ModuleOptions{Store: store, Dialogs: dialogs, Joiner: joiner})
+	history := &fakeHistory{
+		baseline: map[string]model.History{
+			"channel:1": {NewestID: 100, NewestAt: 1000},
+			"channel:2": {NewestID: 100, NewestAt: 1000},
+			"chat:3":    {NewestID: 100, NewestAt: 1000},
+			"channel:8": {NewestID: 20, NewestAt: 2000},
+		},
+		next: map[string][]model.History{
+			"channel:1": {{
+				Messages: []model.HistoryMessage{
+					{ID: 101, Date: 1101, Text: "ola", HasAttachment: true},
+					{ID: 102, Date: 1102, Text: "dois"},
+				},
+			}},
+			"channel:8": {{
+				Messages: []model.HistoryMessage{
+					{ID: 21, Date: 21, Text: "a"},
+					{ID: 22, Date: 22, Text: "b"},
+					{ID: 23, Date: 23, Text: "c"},
+				},
+			}},
+		},
+	}
+	publisher := &fakePublisher{failOn: 22}
+	mod := NewModule(module.ModuleOptions{
+		Store: store, Dialogs: dialogs, Joiner: joiner, History: history, Publisher: publisher,
+	})
 
 	if err := mod.Run(ctx, 100); err != nil {
 		t.Fatal(err)
@@ -50,6 +83,9 @@ func TestRound(t *testing.T) {
 	news := peerRow(t, rows, model.PeerChannel, 1)
 	if news.Title != "A" || news.Username != "news" || news.AccessHash != 99 || news.Status != model.StatusActive {
 		t.Fatalf("canal: %+v", news)
+	}
+	if news.LastMessageID != 100 || news.LastCheckedAt == nil || *news.LastCheckedAt != 100 || len(publisher.msgs) != 0 {
+		t.Fatalf("primeira marca: %+v msgs=%d", news, len(publisher.msgs))
 	}
 	mega := peerRow(t, rows, model.PeerChannel, 2)
 	if mega.Title != "Mega" || mega.AccessHash != 88 || mega.Status != model.StatusActive {
@@ -98,6 +134,68 @@ func TestRound(t *testing.T) {
 	if len(joiner.got) != 3 || joiner.got[0].Hash != "InviteHash" || joiner.got[1].Username != "usuario" || joiner.got[2].Hash != "badhash" {
 		t.Fatalf("joins: %+v", joiner.got)
 	}
+	rows, err = store.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	news = peerRow(t, rows, model.PeerChannel, 1)
+	sala = peerRow(t, rows, model.PeerChannel, 8)
+	if news.LastMessageID != 102 || sala.LastMessageID != 20 {
+		t.Fatalf("marcas: news=%d sala=%d", news.LastMessageID, sala.LastMessageID)
+	}
+	if len(publisher.msgs) != 2 || publisher.msgs[0].MessageID != 101 || publisher.msgs[1].MessageID != 102 {
+		t.Fatalf("publicadas: %+v", publisher.msgs)
+	}
+	first := publisher.msgs[0]
+	if first.Date != 1101 || first.Text != "ola" || !first.HasAttachment || first.PeerID != 1 || first.PeerType != model.PeerChannel || first.Title != "A2" || first.Username != "news" {
+		t.Fatalf("payload: %+v", first)
+	}
+
+	if err := mod.Run(ctx, 300); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = store.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sala = peerRow(t, rows, model.PeerChannel, 8)
+	if sala.LastMessageID != 21 || sala.LastError != "broker fora" {
+		t.Fatalf("falha no broker: %+v", sala)
+	}
+	if len(publisher.msgs) != 3 || publisher.msgs[2].MessageID != 21 {
+		t.Fatalf("publicadas após falha: %+v", publisher.msgs)
+	}
+}
+
+type fakeHistory struct {
+	baseline map[string]model.History
+	next     map[string][]model.History
+}
+
+func (f *fakeHistory) After(_ context.Context, chat model.Chat, _ int64, baseline bool) (model.History, error) {
+	key := chat.PeerType + ":" + strconv.FormatInt(*chat.PeerID, 10)
+	if baseline {
+		return f.baseline[key], nil
+	}
+	queue := f.next[key]
+	if len(queue) == 0 {
+		return model.History{}, nil
+	}
+	f.next[key] = queue[1:]
+	return queue[0], nil
+}
+
+type fakePublisher struct {
+	failOn int64
+	msgs   []model.Published
+}
+
+func (f *fakePublisher) Publish(_ context.Context, msg model.Published) error {
+	if msg.MessageID == f.failOn {
+		return errors.New("broker fora")
+	}
+	f.msgs = append(f.msgs, msg)
+	return nil
 }
 
 type fakeJoiner struct {

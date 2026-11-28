@@ -10,19 +10,23 @@ import (
 // A nil field means the module does not use that dependency.
 // A module that requires it fails at construction.
 type ModuleOptions struct {
-	Session contracts.SessionReader
-	Store   contracts.ChatStore
-	Dialogs contracts.DialogSource
-	Joiner  contracts.Joiner
+	Session   contracts.SessionReader
+	Store     contracts.ChatStore
+	Dialogs   contracts.DialogSource
+	Joiner    contracts.Joiner
+	History   contracts.HistorySource
+	Publisher contracts.Publisher
 }
 
 type Field string
 
 const (
-	FieldSession Field = "session"
-	FieldStore   Field = "store"
-	FieldDialogs Field = "dialogs"
-	FieldJoiner  Field = "joiner"
+	FieldSession   Field = "session"
+	FieldStore     Field = "store"
+	FieldDialogs   Field = "dialogs"
+	FieldJoiner    Field = "joiner"
+	FieldHistory   Field = "history"
+	FieldPublisher Field = "publisher"
 )
 
 // Require returns an error naming the first missing required field.
@@ -38,6 +42,10 @@ func (o ModuleOptions) Require(fields ...Field) error {
 			missing = o.Dialogs == nil
 		case FieldJoiner:
 			missing = o.Joiner == nil
+		case FieldHistory:
+			missing = o.History == nil
+		case FieldPublisher:
+			missing = o.Publisher == nil
 		default:
 			return fmt.Errorf("campo %s desconhecido", field)
 		}

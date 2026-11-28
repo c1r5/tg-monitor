@@ -7,6 +7,7 @@ require (
 	github.com/gotd/td v0.140.0
 	github.com/iyear/tdl/core v0.20.4
 	github.com/jackc/pgx/v5 v5.7.4
+	github.com/nats-io/nats.go v1.39.1
 	github.com/spf13/cobra v1.10.2
 	go.etcd.io/bbolt v1.3.10
 )
@@ -31,6 +32,8 @@ require (
 	github.com/klauspost/compress v1.19.2 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
+	github.com/nats-io/nkeys v0.4.9 // indirect
+	github.com/nats-io/nuid v1.0.1 // indirect
 	github.com/ogen-go/ogen v1.19.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/shopspring/decimal v1.4.0 // indirect

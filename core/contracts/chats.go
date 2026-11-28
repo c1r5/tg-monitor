@@ -17,4 +17,6 @@ type ChatStore interface {
 	ListPending(ctx context.Context) ([]model.Chat, error)
 	SaveJoined(ctx context.Context, id int64, peer model.Peer, description string, now int64) error
 	MarkFailed(ctx context.Context, id int64, reason string, now int64) error
+	ListActive(ctx context.Context) ([]model.Chat, error)
+	SaveWatermark(ctx context.Context, id, messageID, messageAt, checkedAt int64, lastError string) error
 }

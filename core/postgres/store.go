@@ -217,6 +217,48 @@ func (s *Store) SaveJoined(ctx context.Context, id int64, peer model.Peer, descr
 	return tx.Commit(ctx)
 }
 
+// ListActive returns joined chats that still have a peer, oldest id first.
+func (s *Store) ListActive(ctx context.Context) ([]model.Chat, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+chatColumns+` FROM chats
+		WHERE status = $1 AND peer_id IS NOT NULL
+		ORDER BY id
+	`, model.StatusActive)
+	if err != nil {
+		return nil, fmt.Errorf("listar ativos: %w", err)
+	}
+	defer rows.Close()
+	var out []model.Chat
+	for rows.Next() {
+		chat, err := scanChat(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, chat)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SaveWatermark moves the cursor. messageAt 0 stores a null last_message_at.
+func (s *Store) SaveWatermark(ctx context.Context, id, messageID, messageAt, checkedAt int64, lastError string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE chats SET
+			last_message_id = $1,
+			last_message_at = CASE WHEN $2 = 0 THEN NULL ELSE $2 END,
+			last_checked_at = $3,
+			last_error = $4,
+			updated_at = $3
+		WHERE id = $5
+	`, messageID, messageAt, checkedAt, lastError, id)
+	if err != nil {
+		return fmt.Errorf("gravar marca: %w", err)
+	}
+	return nil
+}
+
 // MarkFailed keeps the row and records why the join stopped.
 func (s *Store) MarkFailed(ctx context.Context, id int64, reason string, now int64) error {
 	_, err := s.pool.Exec(ctx, `
