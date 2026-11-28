@@ -64,7 +64,7 @@ func start(ctx context.Context, sessionPath string) error {
 func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store) error {
 	client := telegram.NewTelegramClient(nil)
 	client.Configure(telegram.Options{Path: sessionPath})
-	mod := monitor.NewModule(module.ModuleOptions{Store: store, Dialogs: client})
+	mod := monitor.NewModule(module.ModuleOptions{Store: store, Dialogs: client, Joiner: client})
 	return mod.Run(ctx, time.Now().Unix())
 }
 

@@ -13,6 +13,7 @@ type ModuleOptions struct {
 	Session contracts.SessionReader
 	Store   contracts.ChatStore
 	Dialogs contracts.DialogSource
+	Joiner  contracts.Joiner
 }
 
 type Field string
@@ -21,6 +22,7 @@ const (
 	FieldSession Field = "session"
 	FieldStore   Field = "store"
 	FieldDialogs Field = "dialogs"
+	FieldJoiner  Field = "joiner"
 )
 
 // Require returns an error naming the first missing required field.
@@ -34,6 +36,8 @@ func (o ModuleOptions) Require(fields ...Field) error {
 			missing = o.Store == nil
 		case FieldDialogs:
 			missing = o.Dialogs == nil
+		case FieldJoiner:
+			missing = o.Joiner == nil
 		default:
 			return fmt.Errorf("campo %s desconhecido", field)
 		}

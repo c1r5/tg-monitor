@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/c1r5/tg-monitor/core/model"
@@ -144,6 +145,85 @@ func (s *Store) MarkMissingLeft(ctx context.Context, seen []model.Peer, now int6
 	`, model.StatusLeft, now, model.StatusActive, types, ids)
 	if err != nil {
 		return fmt.Errorf("marcar saída: %w", err)
+	}
+	return nil
+}
+
+// ListPending returns rows waiting for a join, oldest first.
+func (s *Store) ListPending(ctx context.Context) ([]model.Chat, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+chatColumns+` FROM chats WHERE status = $1 ORDER BY id`, model.StatusPending)
+	if err != nil {
+		return nil, fmt.Errorf("listar pendentes: %w", err)
+	}
+	defer rows.Close()
+	var out []model.Chat
+	for rows.Next() {
+		chat, err := scanChat(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, chat)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SaveJoined fills the peer columns. A peer that already has a row keeps that row and absorbs the link.
+func (s *Store) SaveJoined(ctx context.Context, id int64, peer model.Peer, description string, now int64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var link string
+	if err := tx.QueryRow(ctx, `SELECT link FROM chats WHERE id = $1`, id).Scan(&link); err != nil {
+		return fmt.Errorf("chat %d: %w", id, err)
+	}
+	var other int64
+	err = tx.QueryRow(ctx, `
+		SELECT id FROM chats WHERE peer_type = $1 AND peer_id = $2 AND id <> $3
+	`, peer.Type, peer.ID, id).Scan(&other)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		if _, err := tx.Exec(ctx, `
+			UPDATE chats SET
+				status = $1, peer_id = $2, peer_type = $3, access_hash = $4,
+				title = $5, username = $6, description = $7, last_error = '', updated_at = $8
+			WHERE id = $9
+		`, model.StatusActive, peer.ID, peer.Type, peer.AccessHash, peer.Title, peer.Username, description, now, id); err != nil {
+			return fmt.Errorf("preencher chat: %w", err)
+		}
+		return tx.Commit(ctx)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE chats SET link = '' WHERE id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE chats SET
+			link = $1, status = $2, access_hash = $3, title = $4, username = $5,
+			description = $6, last_error = '', updated_at = $7
+		WHERE id = $8
+	`, link, model.StatusActive, peer.AccessHash, peer.Title, peer.Username, description, now, other); err != nil {
+		return fmt.Errorf("fundir chat: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM chats WHERE id = $1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// MarkFailed keeps the row and records why the join stopped.
+func (s *Store) MarkFailed(ctx context.Context, id int64, reason string, now int64) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE chats SET status = $1, last_error = $2, updated_at = $3 WHERE id = $4
+	`, model.StatusFailed, reason, now, id)
+	if err != nil {
+		return fmt.Errorf("marcar falha: %w", err)
 	}
 	return nil
 }

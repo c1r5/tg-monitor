@@ -14,4 +14,7 @@ type ChatStore interface {
 	List(ctx context.Context) ([]model.Chat, error)
 	UpsertMember(ctx context.Context, peer model.Peer, now int64) (model.Chat, error)
 	MarkMissingLeft(ctx context.Context, seen []model.Peer, now int64) error
+	ListPending(ctx context.Context) ([]model.Chat, error)
+	SaveJoined(ctx context.Context, id int64, peer model.Peer, description string, now int64) error
+	MarkFailed(ctx context.Context, id int64, reason string, now int64) error
 }

@@ -12,14 +12,15 @@ import (
 type Module struct {
 	store   contracts.ChatStore
 	dialogs contracts.DialogSource
+	joiner  contracts.Joiner
 }
 
 // NewModule builds the monitor. Missing required options panic at construction.
 func NewModule(opts module.ModuleOptions) *Module {
-	if err := opts.Require(module.FieldStore, module.FieldDialogs); err != nil {
+	if err := opts.Require(module.FieldStore, module.FieldDialogs, module.FieldJoiner); err != nil {
 		panic(err)
 	}
-	return &Module{store: opts.Store, dialogs: opts.Dialogs}
+	return &Module{store: opts.Store, dialogs: opts.Dialogs, joiner: opts.Joiner}
 }
 
 // Run records the current dialogs and marks missing active chats as left.
@@ -38,5 +39,35 @@ func (m *Module) Run(ctx context.Context, now int64) error {
 		}
 		members = append(members, peer)
 	}
-	return m.store.MarkMissingLeft(ctx, members, now)
+	if err := m.store.MarkMissingLeft(ctx, members, now); err != nil {
+		return err
+	}
+	return m.joinPending(ctx, now)
+}
+
+func (m *Module) joinPending(ctx context.Context, now int64) error {
+	rows, err := m.store.ListPending(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		link, err := ParseLink(row.Link)
+		if err != nil {
+			if err := m.store.MarkFailed(ctx, row.ID, err.Error(), now); err != nil {
+				return err
+			}
+			continue
+		}
+		peer, about, err := m.joiner.Join(ctx, link)
+		if err != nil {
+			if err := m.store.MarkFailed(ctx, row.ID, err.Error(), now); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := m.store.SaveJoined(ctx, row.ID, peer, about, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
