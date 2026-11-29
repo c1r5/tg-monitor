@@ -22,6 +22,7 @@ services:
       - "42229:4222"
 
   tg-monitor:
+    image: ${IMAGE:-ghcr.io/c1r5/tg-monitor:latest}
     build: .
     restart: unless-stopped
     depends_on:
