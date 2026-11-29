@@ -38,7 +38,7 @@ const (
 )
 
 // Options points at the tdl bolt session file.
-// Empty Path uses $HOME/.tdl/data/default. The bucket is always default.
+// Empty Path uses $HOME/.tdl/data/default. The bucket is the file name.
 type Options struct {
 	Path string
 }
@@ -216,7 +216,7 @@ func (o Options) file() (path, namespace string, err error) {
 		}
 		path = filepath.Join(home, ".tdl", "data", defaultNamespace)
 	}
-	return path, defaultNamespace, nil
+	return path, filepath.Base(path), nil
 }
 
 func newBackoff() backoff.BackOff {

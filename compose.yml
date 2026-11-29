@@ -34,8 +34,8 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-tgmonitor}:${POSTGRES_PASSWORD:-tgmonitor}@postgres:5432/${POSTGRES_DB:-tgmonitor}?sslmode=disable
       NATS_URL: nats://nats:4222
     volumes:
-      - ${HOME}/.tdl/data/default:/session/default
-    command: ["--session", "/session/default"]
+      - ${HOME}/.tdl/data/${SESSION_NAME:-default}:/session/${SESSION_NAME:-default}
+    command: ["--session", "/session/${SESSION_NAME:-default}"]
 
 volumes:
   postgres_data:
