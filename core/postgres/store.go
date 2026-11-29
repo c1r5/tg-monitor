@@ -257,6 +257,19 @@ func (s *Store) MarkFailed(ctx context.Context, id int64, reason string, now int
 	return nil
 }
 
+// FindPeer reads the row for a Telegram peer. The bool is false when no row exists.
+func (s *Store) FindPeer(ctx context.Context, peerType string, peerID int64) (model.Chat, bool, error) {
+	var row chatRow
+	err := s.db.WithContext(ctx).Where("peer_type = ? AND peer_id = ?", peerType, peerID).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return model.Chat{}, false, nil
+	}
+	if err != nil {
+		return model.Chat{}, false, fmt.Errorf("buscar peer: %w", err)
+	}
+	return row.chat(), true, nil
+}
+
 // Get reads one chat by its internal id.
 func (s *Store) Get(ctx context.Context, id int64) (model.Chat, error) {
 	var row chatRow

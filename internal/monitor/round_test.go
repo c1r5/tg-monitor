@@ -71,7 +71,7 @@ func TestRound(t *testing.T) {
 		Store: store, Dialogs: dialogs, Joiner: joiner, History: history, Publisher: publisher,
 	})
 
-	if _, err := mod.Run(ctx, 100); err != nil {
+	if err := mod.Run(ctx, 100); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := store.List(ctx)
@@ -107,7 +107,7 @@ func TestRound(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := mod.Run(ctx, 200); err != nil {
+	if err := mod.Run(ctx, 200); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = store.List(ctx)
@@ -141,36 +141,28 @@ func TestRound(t *testing.T) {
 	}
 	news = peerRow(t, rows, model.PeerChannel, 1)
 	sala = peerRow(t, rows, model.PeerChannel, 8)
-	if news.LastMessageID != 102 || sala.LastMessageID != 20 {
+	if news.LastMessageID != 100 || sala.LastMessageID != 20 {
 		t.Fatalf("marcas: news=%d sala=%d", news.LastMessageID, sala.LastMessageID)
 	}
-	if len(publisher.msgs) != 2 || publisher.msgs[0].MessageID != 101 || publisher.msgs[1].MessageID != 102 {
-		t.Fatalf("publicadas: %+v", publisher.msgs)
+	if len(publisher.msgs) != 0 {
+		t.Fatalf("histórico com marca: %+v", publisher.msgs)
 	}
-	first := publisher.msgs[0]
-	if first.Date != 1101 || first.Text != "ola" || !first.HasAttachment || first.PeerID != 1 || first.PeerType != model.PeerChannel || first.Title != "A2" || first.Username != "news" {
-		t.Fatalf("payload: %+v", first)
+	if history.fetched != 0 {
+		t.Fatalf("getHistory com marca: %d", history.fetched)
 	}
 
-	if _, err := mod.Run(ctx, 300); err != nil {
+	if err := mod.Run(ctx, 300); err != nil {
 		t.Fatal(err)
 	}
-	rows, err = store.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sala = peerRow(t, rows, model.PeerChannel, 8)
-	if sala.LastMessageID != 21 || sala.LastError != "broker fora" {
-		t.Fatalf("falha no broker: %+v", sala)
-	}
-	if len(publisher.msgs) != 3 || publisher.msgs[2].MessageID != 21 {
-		t.Fatalf("publicadas após falha: %+v", publisher.msgs)
+	if history.fetched != 0 {
+		t.Fatalf("getHistory na terceira rodada: %d", history.fetched)
 	}
 }
 
 type fakeHistory struct {
 	baseline map[string]model.History
 	next     map[string][]model.History
+	fetched  int
 }
 
 func (f *fakeHistory) After(_ context.Context, chat model.Chat, _ int64, baseline bool) (model.History, error) {
@@ -178,6 +170,7 @@ func (f *fakeHistory) After(_ context.Context, chat model.Chat, _ int64, baselin
 	if baseline {
 		return f.baseline[key], nil
 	}
+	f.fetched++
 	queue := f.next[key]
 	if len(queue) == 0 {
 		return model.History{}, nil

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/c1r5/tg-monitor/core/broker"
+	"github.com/c1r5/tg-monitor/core/model"
 	"github.com/c1r5/tg-monitor/core/postgres"
 	"github.com/c1r5/tg-monitor/core/telegram"
 	"github.com/c1r5/tg-monitor/internal/monitor"
@@ -84,13 +85,37 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 		History:   client,
 		Publisher: feed,
 	})
-	return monitor.Loop(ctx, monitor.NewPace(nil), monitor.Sleep, func(ctx context.Context) (monitor.Round, error) {
-		round, err := mod.Run(ctx, time.Now().Unix())
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
-		return round, err
+	client.HandleLive(func(ctx context.Context, peer model.Peer, msg model.HistoryMessage) error {
+		return mod.Live(ctx, peer, msg, time.Now().Unix())
 	})
+	client.HandleGap(func(ctx context.Context, channelID int64) error {
+		return mod.CatchUp(ctx, channelID, time.Now().Unix())
+	})
+	reconnect := monitor.NewPace(nil)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := client.Run(ctx, func(ctx context.Context) error {
+			return monitor.Loop(ctx, monitor.NewPace(nil), monitor.Sleep, func(ctx context.Context) error {
+				err := mod.Run(ctx, time.Now().Unix())
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+				}
+				return err
+			})
+		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil {
+			return nil
+		}
+		fmt.Fprintln(os.Stderr, err)
+		if err := monitor.Sleep(ctx, reconnect.Next(err)); err != nil {
+			return err
+		}
+	}
 }
 
 // serve is the pass after migration. Tests replace it.

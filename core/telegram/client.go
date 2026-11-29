@@ -11,11 +11,13 @@ import (
 	"github.com/cenkalti/backoff/v4"
 	"github.com/gotd/td/bin"
 	gotd "github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"github.com/iyear/tdl/core/middlewares/recovery"
 	"github.com/iyear/tdl/core/middlewares/retry"
 	"go.etcd.io/bbolt"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -41,12 +43,16 @@ type Options struct {
 	Path string
 }
 
-// TelegramClient opens the tdl session on each WithClient call.
+// TelegramClient uses one tdl session. Run keeps that connection open.
+// Calls made while Run is active reuse it.
 type TelegramClient struct {
 	setup Setup
 
-	mu   sync.Mutex
-	opts Options
+	mu     sync.Mutex
+	opts   Options
+	api    *tg.Client
+	onLive LiveFunc
+	onGap  GapFunc
 }
 
 type activeKey struct{}
@@ -67,16 +73,25 @@ func (c *TelegramClient) Configure(opts Options) {
 	c.opts = opts
 }
 
-// WithClient opens the bolt store, loads the session, checks authorization, and runs fn.
-// Missing file, bucket, or key returns an error. WithClient does not create a session.
-func (c *TelegramClient) WithClient(ctx context.Context, fn func(ctx context.Context) error) error {
+// Run opens the session and keeps it open until fn returns.
+// Dialogs, join, and history calls inside fn reuse this connection.
+// Missing file, bucket, or key returns an error. Run does not create a session.
+func (c *TelegramClient) Run(ctx context.Context, fn func(ctx context.Context) error) error {
 	if fn == nil {
 		return fmt.Errorf("fn nil")
 	}
 	return c.withAPI(ctx, func(ctx context.Context, _ *tg.Client) error { return fn(ctx) })
 }
 
+// WithClient runs fn on the open session. It opens one when Run is not active.
+func (c *TelegramClient) WithClient(ctx context.Context, fn func(ctx context.Context) error) error {
+	return c.Run(ctx, fn)
+}
+
 func (c *TelegramClient) withAPI(ctx context.Context, fn func(context.Context, *tg.Client) error) error {
+	if api := c.current(); api != nil {
+		return fn(ctx, api)
+	}
 	if cur, ok := ctx.Value(activeKey{}).(active); ok && cur.client == c {
 		return fn(ctx, cur.api)
 	}
@@ -91,8 +106,21 @@ func (c *TelegramClient) withAPI(ctx context.Context, fn func(context.Context, *
 	}
 	defer c.closeSession(store)
 
+	mgr := updates.New(updates.Config{
+		Handler: liveHandler{client: c},
+		OnChannelTooLong: func(channelID int64) {
+			fn := c.gap()
+			if fn == nil {
+				return
+			}
+			if err := fn(context.Background(), channelID); err != nil {
+				fmt.Fprintf(os.Stderr, "canal %d: %s\n", channelID, err)
+			}
+		},
+	})
 	tgOpts := gotd.Options{
 		SessionStorage: store,
+		UpdateHandler:  mgr,
 		Middlewares: []gotd.Middleware{
 			recovery.New(ctx, newBackoff()),
 			retry.New(5),
@@ -113,9 +141,33 @@ func (c *TelegramClient) withAPI(ctx context.Context, fn func(context.Context, *
 		if !status.Authorized {
 			return ErrUnauthorized
 		}
+		if status.User == nil {
+			return fmt.Errorf("conta ausente")
+		}
 		api := client.API()
-		return fn(context.WithValue(ctx, activeKey{}, active{client: c, api: api}), api)
+		c.setCurrent(api)
+		defer c.setCurrent(nil)
+		group, ctx := errgroup.WithContext(ctx)
+		group.Go(func() error {
+			return mgr.Run(ctx, api, status.User.ID, updates.AuthOptions{IsBot: status.User.Bot})
+		})
+		group.Go(func() error {
+			return fn(context.WithValue(ctx, activeKey{}, active{client: c, api: api}), api)
+		})
+		return group.Wait()
 	})
+}
+
+func (c *TelegramClient) current() *tg.Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.api
+}
+
+func (c *TelegramClient) setCurrent(api *tg.Client) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.api = api
 }
 
 func (c *TelegramClient) openSession(ctx context.Context, opts Options) (*boltSession, int, string, error) {
