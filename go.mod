@@ -1,14 +1,17 @@
-module github.com/c1r5/tg-feed
+module github.com/c1r5/tg-monitor
 
 go 1.25.8
 
 require (
+	github.com/c1r5/dbamig v0.0.0-20261128144642-fdc5f27fa488
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/gotd/td v0.140.0
 	github.com/iyear/tdl/core v0.20.4
+	github.com/nats-io/nats.go v1.39.1
 	github.com/spf13/cobra v1.10.2
 	go.etcd.io/bbolt v1.3.10
-	golang.org/x/term v0.45.0
+	gorm.io/driver/postgres v1.6.0
+	gorm.io/gorm v1.31.1
 )
 
 require (
@@ -25,9 +28,17 @@ require (
 	github.com/gotd/ige v0.2.2 // indirect
 	github.com/gotd/neo v0.1.5 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/jackc/pgpassfile v1.0.0 // indirect
+	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
+	github.com/jackc/pgx/v5 v5.7.4 // indirect
+	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/jinzhu/inflection v1.0.0 // indirect
+	github.com/jinzhu/now v1.1.5 // indirect
 	github.com/klauspost/compress v1.19.2 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
+	github.com/nats-io/nkeys v0.4.9 // indirect
+	github.com/nats-io/nuid v1.0.1 // indirect
 	github.com/ogen-go/ogen v1.19.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/shopspring/decimal v1.4.0 // indirect

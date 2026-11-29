@@ -3,7 +3,7 @@ package contracts
 import (
 	"context"
 
-	"github.com/c1r5/tg-feed/core/model"
+	"github.com/c1r5/tg-monitor/core/model"
 )
 
 // SessionReader reads the account of the active Telegram session.

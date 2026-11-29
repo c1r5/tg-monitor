@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/c1r5/tg-feed/core/model"
+	"github.com/c1r5/tg-monitor/core/model"
 	"github.com/gotd/td/tg"
 )
 
