@@ -94,7 +94,7 @@ func TestLive(t *testing.T) {
 	mod = NewModule(module.ModuleOptions{
 		Store: store, Dialogs: dialogs, Joiner: &fakeJoiner{}, History: history, Publisher: publisher,
 	})
-	if _, err := mod.Run(ctx, 1300); err != nil {
+	if err := mod.Run(ctx, 1300); err != nil {
 		t.Fatal(err)
 	}
 	if history.fetched != 0 {

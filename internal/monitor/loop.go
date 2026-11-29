@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// Loop runs the round on startup, then again after each wait from pace.
-// sleep blocks for that wait. The next round starts only after sleep returns.
-func Loop(ctx context.Context, pace *Pace, sleep func(context.Context, time.Duration) error, run func(context.Context) (Round, error)) error {
+// Loop runs the member sync on startup, then again after each wait from pace.
+// sleep blocks for that wait. The next sync starts only after sleep returns.
+func Loop(ctx context.Context, pace *Pace, sleep func(context.Context, time.Duration) error, run func(context.Context) error) error {
 	if sleep == nil {
 		sleep = Sleep
 	}
@@ -15,8 +15,8 @@ func Loop(ctx context.Context, pace *Pace, sleep func(context.Context, time.Dura
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		round, err := run(ctx)
-		if err := sleep(ctx, pace.Next(round, err)); err != nil {
+		err := run(ctx)
+		if err := sleep(ctx, pace.Next(err)); err != nil {
 			return err
 		}
 	}

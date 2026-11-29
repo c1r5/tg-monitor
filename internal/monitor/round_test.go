@@ -71,7 +71,7 @@ func TestRound(t *testing.T) {
 		Store: store, Dialogs: dialogs, Joiner: joiner, History: history, Publisher: publisher,
 	})
 
-	if _, err := mod.Run(ctx, 100); err != nil {
+	if err := mod.Run(ctx, 100); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := store.List(ctx)
@@ -107,7 +107,7 @@ func TestRound(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := mod.Run(ctx, 200); err != nil {
+	if err := mod.Run(ctx, 200); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = store.List(ctx)
@@ -151,7 +151,7 @@ func TestRound(t *testing.T) {
 		t.Fatalf("getHistory com marca: %d", history.fetched)
 	}
 
-	if _, err := mod.Run(ctx, 300); err != nil {
+	if err := mod.Run(ctx, 300); err != nil {
 		t.Fatal(err)
 	}
 	if history.fetched != 0 {

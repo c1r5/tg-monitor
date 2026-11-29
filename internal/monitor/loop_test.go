@@ -10,18 +10,18 @@ import (
 
 func TestLoop(t *testing.T) {
 	for range 20 {
-		got := Draw(fastMin, fastMax)
-		if got < fastMin || got > fastMax || got%time.Second != 0 {
+		got := Draw(stepMin, stepMax)
+		if got < stepMin || got > stepMax || got%time.Second != 0 {
 			t.Fatalf("sorteio: %s", got)
 		}
 	}
 	fresh := NewPace(func(lo, hi time.Duration) time.Duration { return lo })
-	if got := fresh.Next(Round{}, errors.New("rede")); got != fastMin+stepMin {
+	if got := fresh.Next(errors.New("rede")); got != capWait {
 		t.Fatalf("primeira espera de erro: %s", got)
 	}
 	capped := NewPace(func(lo, hi time.Duration) time.Duration { return hi })
 	capped.wait = capWait - 15*time.Second
-	if got := capped.Next(Round{}, errors.New("rede")); got != capWait {
+	if got := capped.Next(errors.New("rede")); got != capWait {
 		t.Fatalf("teto: %s", got)
 	}
 
@@ -33,17 +33,6 @@ func TestLoop(t *testing.T) {
 		draws = append(draws, [2]time.Duration{lo, hi})
 		return lo
 	})
-	plan := []Round{
-		{Recent: recentFast, Sampled: true},
-		{Recent: 0, Sampled: false},
-		{Recent: recentFast - 1, Sampled: true},
-		{Recent: 0, Sampled: true},
-		{Recent: recentFast, Sampled: true},
-		{},
-		{},
-		{},
-		{Recent: recentFast, Sampled: true},
-	}
 	roundErr := errors.New("rede")
 
 	hold := make(chan struct{})
@@ -52,14 +41,13 @@ func TestLoop(t *testing.T) {
 	running := 0
 	maxRunning := 0
 	runs := 0
-	run := func(context.Context) (Round, error) {
+	run := func(context.Context) error {
 		mu.Lock()
 		running++
 		if running > maxRunning {
 			maxRunning = running
 		}
 		n := runs
-		round := plan[n]
 		runs++
 		mu.Unlock()
 		if n == 0 {
@@ -69,10 +57,10 @@ func TestLoop(t *testing.T) {
 		mu.Lock()
 		running--
 		mu.Unlock()
-		if n >= 5 && n <= 7 {
-			return round, roundErr
+		if n >= 2 && n <= 4 {
+			return roundErr
 		}
-		return round, nil
+		return nil
 	}
 
 	waits := make(chan time.Duration)
@@ -100,31 +88,26 @@ func TestLoop(t *testing.T) {
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
-		t.Fatal("primeira rodada não começou")
+		t.Fatal("primeira sincronização não começou")
 	}
 	select {
 	case got := <-waits:
-		t.Fatalf("espera durante a rodada: %s", got)
+		t.Fatalf("espera durante a sincronização: %s", got)
 	case <-time.After(100 * time.Millisecond):
 	}
 	hold <- struct{}{}
 
 	want := []struct {
 		wait time.Duration
-		draw [2]time.Duration
-		has  bool
+		draw bool
 	}{
-		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
-		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
-		{slowMin, [2]time.Duration{slowMin, slowMax}, true},
-		{slowMin, [2]time.Duration{slowMin, slowMax}, true},
-		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
-		{fastMin + stepMin, [2]time.Duration{stepMin, stepMax}, true},
-		{fastMin + 2*stepMin, [2]time.Duration{stepMin, stepMax}, true},
-		{pauseFor, [2]time.Duration{}, false},
-		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
+		{memberEvery, false},
+		{memberEvery, false},
+		{capWait, true},
+		{capWait, true},
+		{pauseFor, false},
+		{memberEvery, false},
 	}
-	drawAt := 0
 	for i, band := range want {
 		var got time.Duration
 		select {
@@ -132,28 +115,28 @@ func TestLoop(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatalf("espera %d ausente", i)
 		}
-		if band.has {
-			if draws[drawAt] != band.draw {
-				t.Fatalf("espera %d: desenho %v", i, draws[drawAt])
+		if band.draw {
+			if len(draws) == 0 || draws[0] != [2]time.Duration{stepMin, stepMax} {
+				t.Fatalf("espera %d: desenho %v", i, draws)
 			}
-			drawAt++
+			draws = draws[1:]
 		}
 		if got != band.wait {
 			t.Fatalf("espera %d: %s", i, got)
-		}
-		if got > capWait && got != pauseFor {
-			t.Fatalf("espera %d passou do teto: %s", i, got)
 		}
 		mu.Lock()
 		gotRuns := runs
 		mu.Unlock()
 		if gotRuns != i+1 {
-			t.Fatalf("rodadas durante a espera %d: %d", i, gotRuns)
+			t.Fatalf("sincronizações durante a espera %d: %d", i, gotRuns)
 		}
 		if i == len(want)-1 {
 			break
 		}
 		releaseWait <- struct{}{}
+	}
+	if len(draws) != 0 {
+		t.Fatalf("sorteios restantes: %v", draws)
 	}
 
 	mu.Lock()

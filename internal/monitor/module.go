@@ -34,11 +34,11 @@ func NewModule(opts module.ModuleOptions) *Module {
 }
 
 // Run records the current dialogs and marks missing active chats as left.
-// The round counts published messages dated in the 30s before now.
-func (m *Module) Run(ctx context.Context, now int64) (Round, error) {
+// Chats without a watermark store the current top id and publish nothing.
+func (m *Module) Run(ctx context.Context, now int64) error {
 	list, err := m.dialogs.Dialogs(ctx)
 	if err != nil {
-		return Round{}, err
+		return err
 	}
 	var members []model.Peer
 	for _, peer := range list {
@@ -46,31 +46,30 @@ func (m *Module) Run(ctx context.Context, now int64) (Round, error) {
 			continue
 		}
 		if _, err := m.store.UpsertMember(ctx, peer, now); err != nil {
-			return Round{}, err
+			return err
 		}
 		members = append(members, peer)
 	}
 	if err := m.store.MarkMissingLeft(ctx, members, now); err != nil {
-		return Round{}, err
+		return err
 	}
 	if err := m.joinPending(ctx, now); err != nil {
-		return Round{}, err
+		return err
 	}
-	return m.publishNew(ctx, now)
+	return m.baselineActive(ctx, now)
 }
 
-func (m *Module) publishNew(ctx context.Context, now int64) (Round, error) {
-	var round Round
+func (m *Module) baselineActive(ctx context.Context, now int64) error {
 	rows, err := m.store.ListActive(ctx)
 	if err != nil {
-		return round, err
+		return err
 	}
 	for _, chat := range rows {
 		if err := m.baseline(ctx, chat.ID, now); err != nil {
-			return round, err
+			return err
 		}
 	}
-	return round, nil
+	return nil
 }
 
 // Live publishes one message that arrived on the open connection.

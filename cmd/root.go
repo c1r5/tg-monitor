@@ -88,15 +88,31 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 	client.HandleLive(func(ctx context.Context, peer model.Peer, msg model.HistoryMessage) error {
 		return mod.Live(ctx, peer, msg, time.Now().Unix())
 	})
-	return client.Run(ctx, func(ctx context.Context) error {
-		return monitor.Loop(ctx, monitor.NewPace(nil), monitor.Sleep, func(ctx context.Context) (monitor.Round, error) {
-			round, err := mod.Run(ctx, time.Now().Unix())
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-			}
-			return round, err
+	reconnect := monitor.NewPace(nil)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := client.Run(ctx, func(ctx context.Context) error {
+			return monitor.Loop(ctx, monitor.NewPace(nil), monitor.Sleep, func(ctx context.Context) error {
+				err := mod.Run(ctx, time.Now().Unix())
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+				}
+				return err
+			})
 		})
-	})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil {
+			return nil
+		}
+		fmt.Fprintln(os.Stderr, err)
+		if err := monitor.Sleep(ctx, reconnect.Next(err)); err != nil {
+			return err
+		}
+	}
 }
 
 // serve is the pass after migration. Tests replace it.
