@@ -71,7 +71,7 @@ func TestRound(t *testing.T) {
 		Store: store, Dialogs: dialogs, Joiner: joiner, History: history, Publisher: publisher,
 	})
 
-	if err := mod.Run(ctx, 100); err != nil {
+	if _, err := mod.Run(ctx, 100); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := store.List(ctx)
@@ -107,7 +107,7 @@ func TestRound(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := mod.Run(ctx, 200); err != nil {
+	if _, err := mod.Run(ctx, 200); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = store.List(ctx)
@@ -152,7 +152,7 @@ func TestRound(t *testing.T) {
 		t.Fatalf("payload: %+v", first)
 	}
 
-	if err := mod.Run(ctx, 300); err != nil {
+	if _, err := mod.Run(ctx, 300); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = store.List(ctx)

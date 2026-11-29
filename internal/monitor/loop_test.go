@@ -8,61 +8,118 @@ import (
 )
 
 func TestLoop(t *testing.T) {
+	for range 20 {
+		got := Draw(fastMin, fastMax)
+		if got < fastMin || got > fastMax || got%time.Second != 0 {
+			t.Fatalf("sorteio: %s", got)
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ticks := make(chan struct{})
-	release := make(chan struct{})
-	finished := make(chan int, 4)
+
+	var draws [][2]time.Duration
+	pace := NewPace(func(lo, hi time.Duration) time.Duration {
+		draws = append(draws, [2]time.Duration{lo, hi})
+		return lo
+	})
+	plan := []Round{
+		{Recent: recentFast, Sampled: true},
+		{Recent: 0, Sampled: false},
+		{Recent: recentFast - 1, Sampled: true},
+		{Recent: 0, Sampled: true},
+		{Recent: recentFast, Sampled: true},
+	}
+
+	hold := make(chan struct{})
+	entered := make(chan struct{})
 	var mu sync.Mutex
 	running := 0
 	maxRunning := 0
-	count := 0
-	run := func(context.Context) error {
+	runs := 0
+	run := func(context.Context) (Round, error) {
 		mu.Lock()
 		running++
 		if running > maxRunning {
 			maxRunning = running
 		}
-		count++
-		n := count
+		n := runs
+		round := plan[n]
+		runs++
 		mu.Unlock()
-		if n == 1 {
-			<-release
+		if n == 0 {
+			close(entered)
+			<-hold
 		}
 		mu.Lock()
 		running--
 		mu.Unlock()
-		finished <- n
-		return nil
+		return round, nil
 	}
+
+	waits := make(chan time.Duration)
+	releaseWait := make(chan struct{})
+	sleep := func(ctx context.Context, d time.Duration) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case waits <- d:
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-releaseWait:
+			return nil
+		}
+	}
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = Loop(ctx, ticks, run)
+		_ = Loop(ctx, pace, sleep, run)
 	}()
 
-	held := make(chan struct{})
-	go func() {
-		ticks <- struct{}{}
-		close(held)
-	}()
 	select {
-	case <-held:
-		t.Fatal("tick entrou durante a rodada")
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("primeira rodada não começou")
+	}
+	select {
+	case got := <-waits:
+		t.Fatalf("espera durante a rodada: %s", got)
 	case <-time.After(100 * time.Millisecond):
 	}
-	release <- struct{}{}
-	if got := <-finished; got != 1 {
-		t.Fatalf("primeira rodada: %d", got)
+	hold <- struct{}{}
+
+	want := [][2]time.Duration{
+		{fastMin, fastMax},
+		{fastMin, fastMax},
+		{slowMin, slowMax},
+		{slowMin, slowMax},
+		{fastMin, fastMax},
 	}
-	select {
-	case <-held:
-	case <-time.After(time.Second):
-		t.Fatal("tick não entrou depois da rodada")
+	for i, band := range want {
+		var got time.Duration
+		select {
+		case got = <-waits:
+		case <-time.After(time.Second):
+			t.Fatalf("espera %d ausente", i)
+		}
+		if got != band[0] || draws[i] != band {
+			t.Fatalf("espera %d: %s desenho %v", i, got, draws[i])
+		}
+		mu.Lock()
+		gotRuns := runs
+		mu.Unlock()
+		if gotRuns != i+1 {
+			t.Fatalf("rodadas durante a espera %d: %d", i, gotRuns)
+		}
+		if i == len(want)-1 {
+			break
+		}
+		releaseWait <- struct{}{}
 	}
-	if got := <-finished; got != 2 {
-		t.Fatalf("segunda rodada: %d", got)
-	}
+
 	mu.Lock()
 	gotMax := maxRunning
 	mu.Unlock()

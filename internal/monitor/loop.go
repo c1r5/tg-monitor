@@ -5,40 +5,31 @@ import (
 	"time"
 )
 
-// Loop runs the round once, then again on each tick. The next tick waits until the round returns.
-func Loop(ctx context.Context, ticks <-chan struct{}, run func(context.Context) error) error {
-	_ = run(ctx)
+// Loop runs the round on startup, then again after each wait from pace.
+// sleep blocks for that wait. The next round starts only after sleep returns.
+func Loop(ctx context.Context, pace *Pace, sleep func(context.Context, time.Duration) error, run func(context.Context) (Round, error)) error {
+	if sleep == nil {
+		sleep = Sleep
+	}
 	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case _, ok := <-ticks:
-			if !ok {
-				return nil
-			}
-			_ = run(ctx)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		round, err := run(ctx)
+		if err := sleep(ctx, pace.Next(round, err)); err != nil {
+			return err
 		}
 	}
 }
 
-// Hourly sends a tick every hour until ctx is cancelled.
-func Hourly(ctx context.Context) <-chan struct{} {
-	ticks := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				select {
-				case ticks <- struct{}{}:
-				case <-ctx.Done():
-					return
-				}
-			}
-		}
-	}()
-	return ticks
+// Sleep waits for d or returns when ctx is cancelled.
+func Sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
