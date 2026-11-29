@@ -84,12 +84,14 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 		History:   client,
 		Publisher: feed,
 	})
-	return monitor.Loop(ctx, monitor.NewPace(nil), monitor.Sleep, func(ctx context.Context) (monitor.Round, error) {
-		round, err := mod.Run(ctx, time.Now().Unix())
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
-		return round, err
+	return client.Run(ctx, func(ctx context.Context) error {
+		return monitor.Loop(ctx, monitor.NewPace(nil), monitor.Sleep, func(ctx context.Context) (monitor.Round, error) {
+			round, err := mod.Run(ctx, time.Now().Unix())
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+			return round, err
+		})
 	})
 }
 
