@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/c1r5/tg-monitor/core/broker"
+	"github.com/c1r5/tg-monitor/core/model"
 	"github.com/c1r5/tg-monitor/core/postgres"
 	"github.com/c1r5/tg-monitor/core/telegram"
 	"github.com/c1r5/tg-monitor/internal/monitor"
@@ -83,6 +84,9 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 		Joiner:    client,
 		History:   client,
 		Publisher: feed,
+	})
+	client.HandleLive(func(ctx context.Context, peer model.Peer, msg model.HistoryMessage) error {
+		return mod.Live(ctx, peer, msg, time.Now().Unix())
 	})
 	return client.Run(ctx, func(ctx context.Context) error {
 		return monitor.Loop(ctx, monitor.NewPace(nil), monitor.Sleep, func(ctx context.Context) (monitor.Round, error) {

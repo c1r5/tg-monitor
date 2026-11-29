@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"sync"
 
 	"github.com/c1r5/tg-monitor/core/contracts"
 	"github.com/c1r5/tg-monitor/core/model"
@@ -15,6 +16,7 @@ type Module struct {
 	joiner    contracts.Joiner
 	history   contracts.HistorySource
 	publisher contracts.Publisher
+	mu        sync.Mutex
 }
 
 // NewModule builds the monitor. Missing required options panic at construction.
@@ -64,56 +66,96 @@ func (m *Module) publishNew(ctx context.Context, now int64) (Round, error) {
 		return round, err
 	}
 	for _, chat := range rows {
-		baseline := chat.LastCheckedAt == nil
-		page, err := m.history.After(ctx, chat, chat.LastMessageID, baseline)
-		if err != nil {
-			return round, err
-		}
-		if baseline {
-			if err := m.store.SaveWatermark(ctx, chat.ID, page.NewestID, page.NewestAt, now, ""); err != nil {
-				return round, err
-			}
-			continue
-		}
-		round.Sampled = true
-		lastID := chat.LastMessageID
-		var lastAt int64
-		if chat.LastMessageAt != nil {
-			lastAt = *chat.LastMessageAt
-		}
-		failed := false
-		for _, msg := range page.Messages {
-			body := model.Published{
-				MessageID:     msg.ID,
-				Date:          msg.Date,
-				Text:          msg.Text,
-				HasAttachment: msg.HasAttachment,
-				PeerID:        *chat.PeerID,
-				PeerType:      chat.PeerType,
-				Title:         chat.Title,
-				Username:      chat.Username,
-			}
-			if err := m.publisher.Publish(ctx, body); err != nil {
-				if err := m.store.SaveWatermark(ctx, chat.ID, lastID, lastAt, now, err.Error()); err != nil {
-					return round, err
-				}
-				failed = true
-				break
-			}
-			if msg.Date >= now-recentWindow {
-				round.Recent++
-			}
-			lastID = msg.ID
-			lastAt = msg.Date
-		}
-		if failed {
-			continue
-		}
-		if err := m.store.SaveWatermark(ctx, chat.ID, lastID, lastAt, now, ""); err != nil {
+		if err := m.baseline(ctx, chat.ID, now); err != nil {
 			return round, err
 		}
 	}
 	return round, nil
+}
+
+// Live publishes one message that arrived on the open connection.
+// A chat that already has a watermark ignores an id at or below it.
+// An unknown channel or basic group is inserted and this message is published.
+func (m *Module) Live(ctx context.Context, peer model.Peer, msg model.HistoryMessage, now int64) error {
+	if peer.Type != model.PeerChannel && peer.Type != model.PeerChat {
+		return nil
+	}
+	if msg.ID <= 0 {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	chat, found, err := m.store.FindPeer(ctx, peer.Type, peer.ID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		chat, err = m.store.UpsertMember(ctx, peer, now)
+		if err != nil {
+			return err
+		}
+	} else if chat.LastCheckedAt == nil || msg.ID <= chat.LastMessageID {
+		return nil
+	}
+	return m.publishOne(ctx, chat, msg, now)
+}
+
+func (m *Module) baseline(ctx context.Context, id, now int64) error {
+	m.mu.Lock()
+	chat, err := m.store.Get(ctx, id)
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if chat.LastCheckedAt != nil {
+		m.mu.Unlock()
+		return nil
+	}
+	m.mu.Unlock()
+
+	page, err := m.history.After(ctx, chat, chat.LastMessageID, true)
+	if err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	chat, err = m.store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if chat.LastCheckedAt != nil {
+		return nil
+	}
+	return m.store.SaveWatermark(ctx, chat.ID, page.NewestID, page.NewestAt, now, "")
+}
+
+func (m *Module) publishOne(ctx context.Context, chat model.Chat, msg model.HistoryMessage, now int64) error {
+	if chat.PeerID == nil {
+		return nil
+	}
+	body := model.Published{
+		MessageID:     msg.ID,
+		Date:          msg.Date,
+		Text:          msg.Text,
+		HasAttachment: msg.HasAttachment,
+		PeerID:        *chat.PeerID,
+		PeerType:      chat.PeerType,
+		Title:         chat.Title,
+		Username:      chat.Username,
+	}
+	if err := m.publisher.Publish(ctx, body); err != nil {
+		var lastAt int64
+		if chat.LastMessageAt != nil {
+			lastAt = *chat.LastMessageAt
+		}
+		if saveErr := m.store.SaveWatermark(ctx, chat.ID, chat.LastMessageID, lastAt, now, err.Error()); saveErr != nil {
+			return saveErr
+		}
+		return nil
+	}
+	return m.store.SaveWatermark(ctx, chat.ID, msg.ID, msg.Date, now, "")
 }
 
 func (m *Module) joinPending(ctx context.Context, now int64) error {

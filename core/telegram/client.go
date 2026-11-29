@@ -11,11 +11,13 @@ import (
 	"github.com/cenkalti/backoff/v4"
 	"github.com/gotd/td/bin"
 	gotd "github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"github.com/iyear/tdl/core/middlewares/recovery"
 	"github.com/iyear/tdl/core/middlewares/retry"
 	"go.etcd.io/bbolt"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -46,9 +48,10 @@ type Options struct {
 type TelegramClient struct {
 	setup Setup
 
-	mu   sync.Mutex
-	opts Options
-	api  *tg.Client
+	mu     sync.Mutex
+	opts   Options
+	api    *tg.Client
+	onLive LiveFunc
 }
 
 type activeKey struct{}
@@ -102,8 +105,10 @@ func (c *TelegramClient) withAPI(ctx context.Context, fn func(context.Context, *
 	}
 	defer c.closeSession(store)
 
+	mgr := updates.New(updates.Config{Handler: liveHandler{client: c}})
 	tgOpts := gotd.Options{
 		SessionStorage: store,
+		UpdateHandler:  mgr,
 		Middlewares: []gotd.Middleware{
 			recovery.New(ctx, newBackoff()),
 			retry.New(5),
@@ -124,10 +129,20 @@ func (c *TelegramClient) withAPI(ctx context.Context, fn func(context.Context, *
 		if !status.Authorized {
 			return ErrUnauthorized
 		}
+		if status.User == nil {
+			return fmt.Errorf("conta ausente")
+		}
 		api := client.API()
 		c.setCurrent(api)
 		defer c.setCurrent(nil)
-		return fn(context.WithValue(ctx, activeKey{}, active{client: c, api: api}), api)
+		group, ctx := errgroup.WithContext(ctx)
+		group.Go(func() error {
+			return mgr.Run(ctx, api, status.User.ID, updates.AuthOptions{IsBot: status.User.Bot})
+		})
+		group.Go(func() error {
+			return fn(context.WithValue(ctx, activeKey{}, active{client: c, api: api}), api)
+		})
+		return group.Wait()
 	})
 }
 
