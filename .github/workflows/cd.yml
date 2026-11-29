@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - Makefile
+      - '**.md'
 
 permissions:
   contents: write
@@ -70,11 +73,11 @@ jobs:
             diff_base="$latest_tag"
           fi
 
-          # A change that only touches the workflow or markdown has nothing
-          # new to publish. --no-renames keeps a production file renamed
-          # into .github or a markdown path visible as a deletion.
+          # Makefile, markdown, and workflow files have nothing to publish.
+          # --no-renames keeps a production file renamed into one of those
+          # paths visible as a deletion.
           changed_files="$(git diff --no-renames --name-only "$diff_base" HEAD)"
-          if [[ -n "$changed_files" ]] && [[ -z "$(grep -Ev '^(\.github/)|\.md$' <<< "$changed_files" || true)" ]]; then
+          if [[ -n "$changed_files" ]] && [[ -z "$(grep -Ev '^(Makefile$|\.github/)|\.md$' <<< "$changed_files" || true)" ]]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "tag=$latest_tag" >> "$GITHUB_OUTPUT"
             exit 0
