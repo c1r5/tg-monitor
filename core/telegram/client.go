@@ -18,8 +18,6 @@ import (
 	"go.etcd.io/bbolt"
 )
 
-const maxFlood = 30 * time.Second
-
 const (
 	defaultNamespace = "default"
 	sessionKey       = "session"
@@ -41,9 +39,6 @@ const (
 // Empty Path uses $HOME/.tdl/data/default. The bucket is always default.
 type Options struct {
 	Path string
-
-	// Flood is the first FLOOD_WAIT retry delay. Zero keeps a single wait of maxFlood.
-	Flood time.Duration
 }
 
 // TelegramClient opens the tdl session on each WithClient call.
@@ -101,7 +96,7 @@ func (c *TelegramClient) withAPI(ctx context.Context, fn func(context.Context, *
 		Middlewares: []gotd.Middleware{
 			recovery.New(ctx, newBackoff()),
 			retry.New(5),
-			floodWait{base: opts.Flood},
+			floodWait{},
 		},
 		ReconnectionBackoff: func() backoff.BackOff { return newBackoff() },
 	}
@@ -180,21 +175,14 @@ func newBackoff() backoff.BackOff {
 	return b
 }
 
-const (
-	floodTries   = 5
-	floodCeiling = time.Minute
-)
+const floodTries = 5
 
 type floodWait struct {
-	base time.Duration
+	sleep func(context.Context, time.Duration) error
 }
 
 func (f floodWait) Handle(next tg.Invoker) gotd.InvokeFunc {
 	return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
-		if f.base <= 0 {
-			return waitFloodOnce(ctx, next, input, output)
-		}
-		gap := f.base
 		for try := 0; try < floodTries; try++ {
 			err := next.Invoke(ctx, input, output)
 			if err == nil {
@@ -207,45 +195,28 @@ func (f floodWait) Handle(next tg.Invoker) gotd.InvokeFunc {
 			if try == floodTries-1 {
 				return err
 			}
-			wait := gap
-			if wait > floodCeiling {
-				wait = floodCeiling
-			}
-			timer := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
-			gap *= 2
-			if gap > floodCeiling {
-				gap = floodCeiling
+			if err := f.wait(ctx, d); err != nil {
+				return err
 			}
 		}
 		return nil
 	}
 }
 
-func waitFloodOnce(ctx context.Context, next tg.Invoker, input bin.Encoder, output bin.Decoder) error {
-	err := next.Invoke(ctx, input, output)
-	if err == nil {
-		return nil
+func (f floodWait) wait(ctx context.Context, d time.Duration) error {
+	// The server argument is whole seconds and can expire a moment early.
+	d += time.Second
+	if f.sleep != nil {
+		return f.sleep(ctx, d)
 	}
-	d, ok := tgerr.AsFloodWait(err)
-	if !ok || d <= 0 {
-		return err
-	}
-	if d > maxFlood {
-		d = maxFlood
-	}
+	fmt.Fprintf(os.Stderr, "FLOOD_WAIT %s\n", d.Truncate(time.Second))
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timer.C:
-		return err
+		return nil
 	}
 }
 
