@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,15 @@ func TestLoop(t *testing.T) {
 		if got < fastMin || got > fastMax || got%time.Second != 0 {
 			t.Fatalf("sorteio: %s", got)
 		}
+	}
+	fresh := NewPace(func(lo, hi time.Duration) time.Duration { return lo })
+	if got := fresh.Next(Round{}, errors.New("rede")); got != fastMin+stepMin {
+		t.Fatalf("primeira espera de erro: %s", got)
+	}
+	capped := NewPace(func(lo, hi time.Duration) time.Duration { return hi })
+	capped.wait = capWait - 15*time.Second
+	if got := capped.Next(Round{}, errors.New("rede")); got != capWait {
+		t.Fatalf("teto: %s", got)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -29,7 +39,12 @@ func TestLoop(t *testing.T) {
 		{Recent: recentFast - 1, Sampled: true},
 		{Recent: 0, Sampled: true},
 		{Recent: recentFast, Sampled: true},
+		{},
+		{},
+		{},
+		{Recent: recentFast, Sampled: true},
 	}
+	roundErr := errors.New("rede")
 
 	hold := make(chan struct{})
 	entered := make(chan struct{})
@@ -54,6 +69,9 @@ func TestLoop(t *testing.T) {
 		mu.Lock()
 		running--
 		mu.Unlock()
+		if n >= 5 && n <= 7 {
+			return round, roundErr
+		}
 		return round, nil
 	}
 
@@ -91,13 +109,22 @@ func TestLoop(t *testing.T) {
 	}
 	hold <- struct{}{}
 
-	want := [][2]time.Duration{
-		{fastMin, fastMax},
-		{fastMin, fastMax},
-		{slowMin, slowMax},
-		{slowMin, slowMax},
-		{fastMin, fastMax},
+	want := []struct {
+		wait time.Duration
+		draw [2]time.Duration
+		has  bool
+	}{
+		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
+		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
+		{slowMin, [2]time.Duration{slowMin, slowMax}, true},
+		{slowMin, [2]time.Duration{slowMin, slowMax}, true},
+		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
+		{fastMin + stepMin, [2]time.Duration{stepMin, stepMax}, true},
+		{fastMin + 2*stepMin, [2]time.Duration{stepMin, stepMax}, true},
+		{pauseFor, [2]time.Duration{}, false},
+		{fastMin, [2]time.Duration{fastMin, fastMax}, true},
 	}
+	drawAt := 0
 	for i, band := range want {
 		var got time.Duration
 		select {
@@ -105,8 +132,17 @@ func TestLoop(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatalf("espera %d ausente", i)
 		}
-		if got != band[0] || draws[i] != band {
-			t.Fatalf("espera %d: %s desenho %v", i, got, draws[i])
+		if band.has {
+			if draws[drawAt] != band.draw {
+				t.Fatalf("espera %d: desenho %v", i, draws[drawAt])
+			}
+			drawAt++
+		}
+		if got != band.wait {
+			t.Fatalf("espera %d: %s", i, got)
+		}
+		if got > capWait && got != pauseFor {
+			t.Fatalf("espera %d passou do teto: %s", i, got)
 		}
 		mu.Lock()
 		gotRuns := runs

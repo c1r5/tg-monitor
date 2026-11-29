@@ -10,6 +10,11 @@ const (
 	fastMax      = 2 * time.Minute
 	slowMin      = 90 * time.Second
 	slowMax      = 2 * time.Minute
+	stepMin      = 10 * time.Second
+	stepMax      = 30 * time.Second
+	capWait      = 5 * time.Minute
+	pauseFor     = 10 * time.Minute
+	pauseAfter   = 3
 	recentWindow = int64(30)
 	recentFast   = 5
 )
@@ -24,9 +29,10 @@ type Round struct {
 
 // Pace chooses the wait after a round. It starts in the fast band.
 type Pace struct {
-	fast bool
-	wait time.Duration
-	draw func(lo, hi time.Duration) time.Duration
+	fast  bool
+	fails int
+	wait  time.Duration
+	draw  func(lo, hi time.Duration) time.Duration
 }
 
 // NewPace uses draw for inclusive durations. A nil draw uses Draw.
@@ -48,8 +54,27 @@ func Draw(lo, hi time.Duration) time.Duration {
 
 // Next is the wait after a round that returned err.
 // A sampled round with fewer than five recent messages leaves the slow band.
+// Consecutive errors add 10s to 30s, capped at 5min. The third waits 10min and clears the streak.
 func (p *Pace) Next(round Round, err error) time.Duration {
-	if err == nil && round.Sampled {
+	if err != nil {
+		p.fails++
+		if p.fails >= pauseAfter {
+			p.fails = 0
+			p.wait = 0
+			return pauseFor
+		}
+		if p.wait == 0 {
+			lo, hi := p.span()
+			p.wait = p.draw(lo, hi)
+		}
+		p.wait += p.draw(stepMin, stepMax)
+		if p.wait > capWait {
+			p.wait = capWait
+		}
+		return p.wait
+	}
+	p.fails = 0
+	if round.Sampled {
 		p.fast = round.Recent >= recentFast
 	}
 	lo, hi := p.span()

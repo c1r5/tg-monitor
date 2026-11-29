@@ -27,7 +27,7 @@ Antes de uma implementação concreta, declare a porta que o use case precisa. A
 
 Cada feature em `internal/<nome>` expõe `NewModule(opts)`. `ModuleOptions` carrega as dependências. `Require` falha na montagem se faltar campo obrigatório (panic).
 
-O binário não tem subcomando. A raiz lê `--session` e chama o serviço. A rodada roda na subida e de novo a cada 1 hora. O disparo seguinte espera a rodada que ainda está em andamento.
+O binário não tem subcomando. A raiz lê `--session` e chama o serviço. A rodada roda na subida. Sem erro, a espera fica entre 30s e 2min, ou entre 1min30s e 2min quando a janela de 30s tem menos de cinco mensagens. Erro consecutivo soma 10s a 30s, com teto de 5min. No terceiro, a espera é de 10min e nenhuma rodada começa nesse intervalo. A rodada seguinte espera a que ainda está em andamento.
 
 ## Composição
 

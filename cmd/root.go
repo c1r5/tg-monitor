@@ -89,7 +89,7 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
-		return round, nil
+		return round, err
 	})
 }
 
