@@ -52,6 +52,7 @@ type TelegramClient struct {
 	opts   Options
 	api    *tg.Client
 	onLive LiveFunc
+	onGap  GapFunc
 }
 
 type activeKey struct{}
@@ -105,7 +106,18 @@ func (c *TelegramClient) withAPI(ctx context.Context, fn func(context.Context, *
 	}
 	defer c.closeSession(store)
 
-	mgr := updates.New(updates.Config{Handler: liveHandler{client: c}})
+	mgr := updates.New(updates.Config{
+		Handler: liveHandler{client: c},
+		OnChannelTooLong: func(channelID int64) {
+			fn := c.gap()
+			if fn == nil {
+				return
+			}
+			if err := fn(context.Background(), channelID); err != nil {
+				fmt.Fprintf(os.Stderr, "canal %d: %s\n", channelID, err)
+			}
+		},
+	})
 	tgOpts := gotd.Options{
 		SessionStorage: store,
 		UpdateHandler:  mgr,

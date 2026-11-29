@@ -11,12 +11,28 @@ import (
 // LiveFunc receives one channel or basic-group message from the open connection.
 type LiveFunc func(ctx context.Context, peer model.Peer, msg model.HistoryMessage) error
 
+// GapFunc recovers one channel after updateChannelTooLong or channelDifferenceTooLong.
+type GapFunc func(ctx context.Context, channelID int64) error
+
 // HandleLive sets the callback used for the next connection.
 // A nil callback drops the message after the manager accepts it.
 func (c *TelegramClient) HandleLive(fn LiveFunc) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.onLive = fn
+}
+
+// HandleGap sets the callback for a channel gap the manager cannot fill.
+func (c *TelegramClient) HandleGap(fn GapFunc) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onGap = fn
+}
+
+func (c *TelegramClient) gap() GapFunc {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.onGap
 }
 
 type liveHandler struct {

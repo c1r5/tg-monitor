@@ -88,6 +88,9 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 	client.HandleLive(func(ctx context.Context, peer model.Peer, msg model.HistoryMessage) error {
 		return mod.Live(ctx, peer, msg, time.Now().Unix())
 	})
+	client.HandleGap(func(ctx context.Context, channelID int64) error {
+		return mod.CatchUp(ctx, channelID, time.Now().Unix())
+	})
 	reconnect := monitor.NewPace(nil)
 	for {
 		if err := ctx.Err(); err != nil {

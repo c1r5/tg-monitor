@@ -100,6 +100,46 @@ func (m *Module) Live(ctx context.Context, peer model.Peer, msg model.HistoryMes
 	return m.publishOne(ctx, chat, msg, now)
 }
 
+// CatchUp publishes messages newer than the watermark after a channel gap.
+// A channel without a watermark is left for the member sync.
+func (m *Module) CatchUp(ctx context.Context, channelID, now int64) error {
+	m.mu.Lock()
+	chat, found, err := m.store.FindPeer(ctx, model.PeerChannel, channelID)
+	if err != nil || !found || chat.LastCheckedAt == nil {
+		m.mu.Unlock()
+		return err
+	}
+	m.mu.Unlock()
+
+	page, err := m.history.After(ctx, chat, chat.LastMessageID, false)
+	if err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	chat, err = m.store.Get(ctx, chat.ID)
+	if err != nil {
+		return err
+	}
+	for _, msg := range page.Messages {
+		if msg.ID <= chat.LastMessageID {
+			continue
+		}
+		if err := m.publishOne(ctx, chat, msg, now); err != nil {
+			return err
+		}
+		chat, err = m.store.Get(ctx, chat.ID)
+		if err != nil {
+			return err
+		}
+		if chat.LastError != "" {
+			return nil
+		}
+	}
+	return nil
+}
+
 func (m *Module) baseline(ctx context.Context, id, now int64) error {
 	m.mu.Lock()
 	chat, err := m.store.Get(ctx, id)
