@@ -17,21 +17,21 @@ const chatReturning = `id, link, status, peer_id, peer_type, access_hash, title,
 
 // chatRow is the chats table. model.Chat stays free of GORM tags.
 type chatRow struct {
-	ID            int64 `gorm:"primaryKey;autoIncrement"`
-	Link          string
-	Status        string
-	PeerID        *int64
-	PeerType      string
-	AccessHash    int64
-	Title         string
-	Username      string
-	Description   string
-	LastMessageID int64
+	ID            int64  `gorm:"primaryKey;autoIncrement"`
+	Link          string `gorm:"not null;default:'';uniqueIndex:chats_link_uidx,where:link <> ''"`
+	Status        string `gorm:"not null"`
+	PeerID        *int64 `gorm:"uniqueIndex:chats_peer_uidx,priority:2,where:peer_id IS NOT NULL"`
+	PeerType      string `gorm:"not null;default:'';uniqueIndex:chats_peer_uidx,priority:1,where:peer_id IS NOT NULL"`
+	AccessHash    int64  `gorm:"not null;default:0"`
+	Title         string `gorm:"not null;default:''"`
+	Username      string `gorm:"not null;default:''"`
+	Description   string `gorm:"not null;default:''"`
+	LastMessageID int64  `gorm:"not null;default:0"`
 	LastMessageAt *int64
 	LastCheckedAt *int64
-	LastError     string
-	CreatedAt     int64 `gorm:"autoCreateTime:false"`
-	UpdatedAt     int64 `gorm:"autoUpdateTime:false"`
+	LastError     string `gorm:"not null;default:''"`
+	CreatedAt     int64  `gorm:"not null;autoCreateTime:false"`
+	UpdatedAt     int64  `gorm:"not null;autoUpdateTime:false"`
 }
 
 func (chatRow) TableName() string { return "chats" }

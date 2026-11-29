@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/c1r5/tg-monitor/core/model"
@@ -49,6 +50,13 @@ func TestInsertPending(t *testing.T) {
 	wantIndexes := []string{"chats_link_uidx", "chats_peer_uidx", "chats_pkey"}
 	if !slices.Equal(gotIndexes, wantIndexes) {
 		t.Fatalf("índices: %v", gotIndexes)
+	}
+	defs := indexDefs(t, store)
+	if !strings.Contains(defs["chats_link_uidx"], "WHERE (link <> ''::text)") {
+		t.Fatalf("índice do link: %s", defs["chats_link_uidx"])
+	}
+	if !strings.Contains(defs["chats_peer_uidx"], "(peer_type, peer_id)") || !strings.Contains(defs["chats_peer_uidx"], "WHERE (peer_id IS NOT NULL)") {
+		t.Fatalf("índice do peer: %s", defs["chats_peer_uidx"])
 	}
 	if err := store.db.Exec(`TRUNCATE chats RESTART IDENTITY`).Error; err != nil {
 		t.Fatal(err)
@@ -103,6 +111,23 @@ func columnNames(t *testing.T, store *Store) []string {
 		t.Fatal(err)
 	}
 	return names
+}
+
+func indexDefs(t *testing.T, store *Store) map[string]string {
+	t.Helper()
+	var rows []struct {
+		Indexname string
+		Indexdef  string
+	}
+	err := store.db.Raw(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'chats'`).Scan(&rows).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	defs := make(map[string]string, len(rows))
+	for _, row := range rows {
+		defs[row.Indexname] = row.Indexdef
+	}
+	return defs
 }
 
 func indexNames(t *testing.T, store *Store) []string {
