@@ -8,12 +8,22 @@ type History struct {
 	Messages []HistoryMessage
 }
 
+// Image is the single image attached to a message.
+type Image struct {
+	MimeType string
+	Width    int
+	Height   int
+	Size     int64
+	FileName string
+}
+
 // HistoryMessage is one Telegram message the monitor may publish.
 type HistoryMessage struct {
 	ID            int64
 	Date          int64
 	Text          string
 	HasAttachment bool
+	Image         *Image
 }
 
 // Published is the JSON body written to tg.messages.

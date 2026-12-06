@@ -84,7 +84,7 @@ func liveMessage(update tg.UpdateClass, chats []tg.ChatClass) (model.Peer, model
 	default:
 		return model.Peer{}, model.HistoryMessage{}, false
 	}
-	id, date, text, attach, peer, ok := liveFields(class)
+	id, date, text, media, peer, ok := liveFields(class)
 	if !ok || peer == nil {
 		return model.Peer{}, model.HistoryMessage{}, false
 	}
@@ -96,18 +96,25 @@ func liveMessage(update tg.UpdateClass, chats []tg.ChatClass) (model.Peer, model
 		ID:            int64(id),
 		Date:          int64(date),
 		Text:          text,
-		HasAttachment: attach,
+		HasAttachment: media.attach,
+		Image:         media.image,
 	}, true
 }
 
-func liveFields(class tg.MessageClass) (id, date int, text string, attach bool, peer tg.PeerClass, ok bool) {
+// liveMedia carries what the live path derives from the media field.
+type liveMedia struct {
+	attach bool
+	image  *model.Image
+}
+
+func liveFields(class tg.MessageClass) (id, date int, text string, media liveMedia, peer tg.PeerClass, ok bool) {
 	switch m := class.(type) {
 	case *tg.Message:
-		return m.ID, m.Date, m.Message, m.Media != nil, m.PeerID, true
+		return m.ID, m.Date, m.Message, liveMedia{attach: m.Media != nil, image: messageImage(m.Media)}, m.PeerID, true
 	case *tg.MessageService:
-		return m.ID, m.Date, "", false, m.PeerID, true
+		return m.ID, m.Date, "", liveMedia{}, m.PeerID, true
 	default:
-		return 0, 0, "", false, nil, false
+		return 0, 0, "", liveMedia{}, nil, false
 	}
 }
 
