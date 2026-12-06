@@ -24,11 +24,26 @@ func TestSessionFlag(t *testing.T) {
 		t.Fatal("DATABASE_URL ausente: erro ausente")
 	}
 	previous := serve
-	serve = func(context.Context, string, *postgres.Store) error { return nil }
+	var imagesFlag bool
+	var served int
+	serve = func(_ context.Context, _ string, _ *postgres.Store, withImages bool) error {
+		served++
+		imagesFlag = withImages
+		return nil
+	}
 	t.Cleanup(func() { serve = previous })
 	t.Setenv("DATABASE_URL", cmdDatabase(t))
 	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default")}); err != nil {
 		t.Fatal(err)
+	}
+	if served != 1 || imagesFlag {
+		t.Fatalf("sem --with-images: chamadas=%d flag=%t", served, imagesFlag)
+	}
+	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default"), "--with-images"}); err != nil {
+		t.Fatal(err)
+	}
+	if served != 2 || !imagesFlag {
+		t.Fatalf("com --with-images: chamadas=%d flag=%t", served, imagesFlag)
 	}
 }
 

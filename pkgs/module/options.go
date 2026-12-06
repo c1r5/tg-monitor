@@ -10,12 +10,14 @@ import (
 // A nil field means the module does not use that dependency.
 // A module that requires it fails at construction.
 type ModuleOptions struct {
-	Session   contracts.SessionReader
-	Store     contracts.ChatStore
-	Dialogs   contracts.DialogSource
-	Joiner    contracts.Joiner
-	History   contracts.HistorySource
-	Publisher contracts.Publisher
+	Session    contracts.SessionReader
+	Store      contracts.ChatStore
+	Dialogs    contracts.DialogSource
+	Joiner     contracts.Joiner
+	History    contracts.HistorySource
+	Publisher  contracts.Publisher
+	WithImages bool
+	Images     contracts.ImageRegistry
 }
 
 type Field string
@@ -27,6 +29,7 @@ const (
 	FieldJoiner    Field = "joiner"
 	FieldHistory   Field = "history"
 	FieldPublisher Field = "publisher"
+	FieldImages    Field = "images"
 )
 
 // Require returns an error naming the first missing required field.
@@ -46,6 +49,9 @@ func (o ModuleOptions) Require(fields ...Field) error {
 			missing = o.History == nil
 		case FieldPublisher:
 			missing = o.Publisher == nil
+		case FieldImages:
+			// The registry is only a dependency when the module was asked to publish images.
+			missing = o.WithImages && o.Images == nil
 		default:
 			return fmt.Errorf("campo %s desconhecido", field)
 		}
