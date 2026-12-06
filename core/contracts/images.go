@@ -29,3 +29,10 @@ type ImageRegistry interface {
 	// Resolve returns the message behind the id. The bool is false when no row exists.
 	Resolve(ctx context.Context, id string) (peerType string, peerID, messageID int64, found bool, err error)
 }
+
+// PeerFinder reads the chat row of a Telegram peer. The image server needs it
+// because the registry stores only peer_type and peer_id, and a channel needs
+// the access hash kept in chats to open the download.
+type PeerFinder interface {
+	FindPeer(ctx context.Context, peerType string, peerID int64) (model.Chat, bool, error)
+}

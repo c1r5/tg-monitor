@@ -1,9 +1,17 @@
 package telegram
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/c1r5/tg-monitor/core/model"
+)
 
 var (
 	ErrUnauthorized = errors.New("sessão não autorizada")
-	ErrNoImage      = errors.New("mensagem sem imagem")
-	ErrMessageGone  = errors.New("mensagem não encontrada")
+
+	// ErrNoImage and ErrMessageGone are the domain errors declared in model, so
+	// a caller of the contracts ports compares the same values without
+	// importing this package.
+	ErrNoImage     = model.ErrNoImage
+	ErrMessageGone = model.ErrMessageGone
 )

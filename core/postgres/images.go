@@ -4,20 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
-	"strings"
 
 	"github.com/c1r5/tg-monitor/core/contracts"
 	"github.com/c1r5/tg-monitor/core/model"
 	"gorm.io/gorm"
 )
 
-var _ contracts.ImageRegistry = (*Store)(nil)
+var (
+	_ contracts.ImageRegistry = (*Store)(nil)
+	_ contracts.PeerFinder    = (*Store)(nil)
+)
 
 const imageColumns = `id, peer_type, peer_id, message_id, created_at`
-
-// uuidFormat matches the canonical form gen_random_uuid() writes.
-var uuidFormat = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // imageRow is the images table. It holds no image bytes, only the message that
 // carries them.
@@ -65,8 +63,8 @@ func (s *Store) Save(ctx context.Context, peerType string, peerID, messageID, no
 // taken from the URL from reaching the uuid cast; anything that is not a UUID
 // counts as unknown.
 func (s *Store) Resolve(ctx context.Context, id string) (string, int64, int64, bool, error) {
-	value := strings.ToLower(id)
-	if !uuidFormat.MatchString(value) {
+	value, ok := model.CanonicalImageID(id)
+	if !ok {
 		return "", 0, 0, false, nil
 	}
 	var row imageRow
