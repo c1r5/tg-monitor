@@ -89,10 +89,10 @@ func (s *Store) Close() {
 	_ = sqlDB.Close()
 }
 
-// Migrate applies the chats schema up to schemaVersion.
+// Migrate applies the schema up to schemaVersion.
 func (s *Store) Migrate(ctx context.Context) error {
 	if err := migrations.Run(s.db.WithContext(ctx), schemaVersion); err != nil {
-		return fmt.Errorf("migrar chats: %w", err)
+		return fmt.Errorf("migrar schema: %w", err)
 	}
 	return nil
 }

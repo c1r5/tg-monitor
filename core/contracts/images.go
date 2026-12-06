@@ -21,3 +21,11 @@ type ImageSource interface {
 	// Open starts the download, returning the metadata read before the first byte.
 	Open(ctx context.Context, chat model.Chat, messageID int64) (model.Image, io.ReadCloser, error)
 }
+
+// ImageRegistry maps an opaque id to the message that holds the image.
+type ImageRegistry interface {
+	// Save returns the id of the image, reusing the id already stored for the same message.
+	Save(ctx context.Context, peerType string, peerID, messageID, now int64) (string, error)
+	// Resolve returns the message behind the id. The bool is false when no row exists.
+	Resolve(ctx context.Context, id string) (peerType string, peerID, messageID int64, found bool, err error)
+}
