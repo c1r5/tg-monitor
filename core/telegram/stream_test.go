@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/c1r5/tg-monitor/core/model"
@@ -15,18 +16,32 @@ import (
 
 // streamRPC answers the two RPCs the stream path issues. Responses go through
 // the real encoder so the client decodes them like it does over the wire.
+// media answers per message id and takes precedence over reply. fileErrs fails
+// one download attempt by index, which lets a test expire the file reference
+// once. A chunk is served per successful download. beforeReply blocks a read
+// while it runs, so a test can hold one read open.
 type streamRPC struct {
-	reply      tg.MessagesMessagesClass
-	replyErr   error
-	chunks     [][]byte
-	fileErr    error
-	calls      int
-	messageIDs []int
-	channelIDs []int64
-	fileCalls  []*tg.UploadGetFileRequest
+	mu          sync.Mutex
+	reply       tg.MessagesMessagesClass
+	media       map[int]tg.MessageMediaClass
+	replyErr    error
+	beforeReply func()
+	chunks      [][]byte
+	fileErr     error
+	fileErrs    []error
+	calls       int
+	messageIDs  []int
+	channelIDs  []int64
+	fileCalls   []*tg.UploadGetFileRequest
+	served      int
 }
 
 func (s *streamRPC) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	if s.beforeReply != nil {
+		s.beforeReply()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.calls++
 	switch req := input.(type) {
 	case *tg.MessagesGetMessagesRequest:
@@ -38,7 +53,7 @@ func (s *streamRPC) Invoke(_ context.Context, input bin.Encoder, output bin.Deco
 			return fmt.Errorf("id da mensagem: %T", req.ID[0])
 		}
 		s.messageIDs = append(s.messageIDs, msg.ID)
-		return s.replyTo(output)
+		return s.replyTo(output, msg.ID)
 	case *tg.ChannelsGetMessagesRequest:
 		if len(req.ID) != 1 {
 			return fmt.Errorf("ids da mensagem: %v", req.ID)
@@ -53,26 +68,34 @@ func (s *streamRPC) Invoke(_ context.Context, input bin.Encoder, output bin.Deco
 		}
 		s.messageIDs = append(s.messageIDs, msg.ID)
 		s.channelIDs = append(s.channelIDs, channel.ChannelID)
-		return s.replyTo(output)
+		return s.replyTo(output, msg.ID)
 	case *tg.UploadGetFileRequest:
 		idx := len(s.fileCalls)
 		s.fileCalls = append(s.fileCalls, req)
+		if idx < len(s.fileErrs) && s.fileErrs[idx] != nil {
+			return s.fileErrs[idx]
+		}
 		if s.fileErr != nil {
 			return s.fileErr
 		}
 		file := &tg.UploadFile{Type: &tg.StorageFileUnknown{}}
-		if idx < len(s.chunks) {
-			file.Bytes = s.chunks[idx]
+		if s.served < len(s.chunks) {
+			file.Bytes = s.chunks[s.served]
 		}
+		s.served++
 		return respond(output, file)
 	default:
 		return fmt.Errorf("chamada inesperada: %T", input)
 	}
 }
 
-func (s *streamRPC) replyTo(output bin.Decoder) error {
+func (s *streamRPC) replyTo(output bin.Decoder, id int) error {
 	if s.replyErr != nil {
 		return s.replyErr
+	}
+	if media, ok := s.media[id]; ok {
+		msg := &tg.Message{ID: id, PeerID: &tg.PeerChannel{ChannelID: 7}, Media: media}
+		return respond(output, &tg.MessagesChannelMessages{Messages: []tg.MessageClass{msg}})
 	}
 	return respond(output, s.reply)
 }
@@ -267,6 +290,10 @@ func TestStream(t *testing.T) {
 	}
 	if buf.Len() != 0 {
 		t.Fatalf("referência vencida: writer recebeu %q", buf.String())
+	}
+	// The cache entry is dropped and the read happens once more before the error sticks.
+	if len(rpc.messageIDs) != 2 || len(rpc.fileCalls) != 2 {
+		t.Fatalf("referência vencida: leituras %d, downloads %d", len(rpc.messageIDs), len(rpc.fileCalls))
 	}
 }
 
