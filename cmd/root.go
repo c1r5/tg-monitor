@@ -27,10 +27,16 @@ func Execute() {
 	}
 }
 
+// options carries the flags that switch the image features on.
+type options struct {
+	withImages  bool
+	serveImages bool
+}
+
 // Run parses --session and returns. The path is required and non-empty.
 func Run(args []string) error {
 	var sessionPath string
-	var withImages bool
+	var opts options
 	root := &cobra.Command{
 		Use:           "tg-monitor",
 		Short:         "Monitora os chats da sessão Telegram",
@@ -43,18 +49,19 @@ func Run(args []string) error {
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
-			return start(ctx, sessionPath, withImages)
+			return start(ctx, sessionPath, opts)
 		},
 	}
 	root.Flags().StringVar(&sessionPath, "session", "", "caminho do bolt da sessão tdl")
-	root.Flags().BoolVar(&withImages, "with-images", false, "publica o path da imagem e sobe o servidor de imagens")
+	root.Flags().BoolVar(&opts.withImages, "with-images", false, "publica o path das imagens nas mensagens")
+	root.Flags().BoolVar(&opts.serveImages, "serve-images", false, "sobe o servidor que serve as imagens por path")
 	root.SetArgs(args)
 	root.SetOut(os.Stdout)
 	root.SetErr(os.Stderr)
 	return root.Execute()
 }
 
-func start(ctx context.Context, sessionPath string, withImages bool) error {
+func start(ctx context.Context, sessionPath string, opts options) error {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		return fmt.Errorf("DATABASE_URL obrigatória")
@@ -67,10 +74,10 @@ func start(ctx context.Context, sessionPath string, withImages bool) error {
 	if err := store.Migrate(ctx); err != nil {
 		return err
 	}
-	return serve(ctx, sessionPath, store, withImages)
+	return serve(ctx, sessionPath, store, opts)
 }
 
-func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store, withImages bool) error {
+func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store, opts options) error {
 	natsURL := os.Getenv("NATS_URL")
 	if natsURL == "" {
 		return fmt.Errorf("NATS_URL obrigatória")
@@ -82,16 +89,20 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 	defer feed.Close()
 	client := telegram.NewTelegramClient(nil)
 	client.Configure(telegram.Options{Path: sessionPath})
-	opts := module.ModuleOptions{
+	moduleOpts := module.ModuleOptions{
 		Store:     store,
 		Dialogs:   client,
 		Joiner:    client,
 		History:   client,
 		Publisher: feed,
 	}
+	if opts.withImages {
+		moduleOpts.WithImages = true
+		moduleOpts.Images = store
+	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
-	if withImages {
+	if opts.serveImages {
 		imageServer := images.New(images.Options{
 			Addr:     os.Getenv("IMAGES_ADDR"),
 			Source:   client,
@@ -104,11 +115,9 @@ func defaultServe(ctx context.Context, sessionPath string, store *postgres.Store
 			}
 			return nil
 		})
-		opts.WithImages = true
-		opts.Images = store
 	}
 
-	mod := monitor.NewModule(opts)
+	mod := monitor.NewModule(moduleOpts)
 	client.HandleLive(func(ctx context.Context, peer model.Peer, msg model.HistoryMessage) error {
 		return mod.Live(ctx, peer, msg, time.Now().Unix())
 	})

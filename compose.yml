@@ -39,7 +39,7 @@ services:
       - "127.0.0.1:8099:8099"
     volumes:
       - ${HOME}/.tdl/data/${SESSION_NAME:-default}:/session/${SESSION_NAME:-default}
-    command: ["--session", "/session/${SESSION_NAME:-default}"]
+    command: ["--session", "/session/${SESSION_NAME:-default}", "--with-images", "--serve-images"]
 
 volumes:
   postgres_data:

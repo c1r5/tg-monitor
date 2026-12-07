@@ -3,7 +3,7 @@
 ## Layout
 
 ```text
-cmd/                 # composição e a flag --session
+cmd/                 # composição e as flags do binário
 core/contracts/      # portas
 core/telegram/       # gotd + sessão tdl (bolt)
 core/postgres/       # tabela chats, GORM e dbamig

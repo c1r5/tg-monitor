@@ -24,11 +24,11 @@ func TestSessionFlag(t *testing.T) {
 		t.Fatal("DATABASE_URL ausente: erro ausente")
 	}
 	previous := serve
-	var imagesFlag bool
+	var got options
 	var served int
-	serve = func(_ context.Context, _ string, _ *postgres.Store, withImages bool) error {
+	serve = func(_ context.Context, _ string, _ *postgres.Store, opts options) error {
 		served++
-		imagesFlag = withImages
+		got = opts
 		return nil
 	}
 	t.Cleanup(func() { serve = previous })
@@ -36,14 +36,26 @@ func TestSessionFlag(t *testing.T) {
 	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default")}); err != nil {
 		t.Fatal(err)
 	}
-	if served != 1 || imagesFlag {
-		t.Fatalf("sem --with-images: chamadas=%d flag=%t", served, imagesFlag)
+	if served != 1 || got != (options{}) {
+		t.Fatalf("sem flags: chamadas=%d opções=%+v", served, got)
 	}
 	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default"), "--with-images"}); err != nil {
 		t.Fatal(err)
 	}
-	if served != 2 || !imagesFlag {
-		t.Fatalf("com --with-images: chamadas=%d flag=%t", served, imagesFlag)
+	if served != 2 || got != (options{withImages: true}) {
+		t.Fatalf("com --with-images: chamadas=%d opções=%+v", served, got)
+	}
+	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default"), "--serve-images"}); err != nil {
+		t.Fatal(err)
+	}
+	if served != 3 || got != (options{serveImages: true}) {
+		t.Fatalf("com --serve-images: chamadas=%d opções=%+v", served, got)
+	}
+	if err := Run([]string{"--session", filepath.Join(t.TempDir(), "default"), "--with-images", "--serve-images"}); err != nil {
+		t.Fatal(err)
+	}
+	if served != 4 || got != (options{withImages: true, serveImages: true}) {
+		t.Fatalf("com as duas flags: chamadas=%d opções=%+v", served, got)
 	}
 }
 
