@@ -112,6 +112,7 @@ func firstHistory(items []tg.MessageClass) (model.HistoryMessage, bool) {
 				Date:          int64(m.Date),
 				Text:          m.Message,
 				HasAttachment: m.Media != nil,
+				Image:         messageImage(m.Media),
 			}, true
 		case *tg.MessageService:
 			return model.HistoryMessage{ID: int64(m.ID), Date: int64(m.Date)}, true

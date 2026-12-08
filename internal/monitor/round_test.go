@@ -257,7 +257,11 @@ func openRoundDB(t *testing.T) *postgres.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { sqlDB.Close() })
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Errorf("fecha conexão: %v", err)
+		}
+	})
 	const name = "tgmonitor_round"
 	var exists bool
 	if err := admin.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = ?)`, name).Scan(&exists).Error; err != nil {
@@ -285,7 +289,11 @@ func openRoundDB(t *testing.T) *postgres.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer truncate.Close()
+	t.Cleanup(func() {
+		if err := truncate.Close(); err != nil {
+			t.Errorf("fecha conexão: %v", err)
+		}
+	})
 	if err := db.Exec(`TRUNCATE chats RESTART IDENTITY`).Error; err != nil {
 		t.Fatal(err)
 	}

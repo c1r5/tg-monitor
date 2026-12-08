@@ -39,8 +39,11 @@ const (
 
 // Options points at the tdl bolt session file.
 // Empty Path uses $HOME/.tdl/data/default. The bucket is the file name.
+// Zero MediaTTL and MediaCacheSize take the media cache defaults.
 type Options struct {
-	Path string
+	Path           string
+	MediaTTL       time.Duration
+	MediaCacheSize int
 }
 
 // TelegramClient uses one tdl session. Run keeps that connection open.
@@ -51,6 +54,8 @@ type TelegramClient struct {
 	mu     sync.Mutex
 	opts   Options
 	api    *tg.Client
+	now    func() time.Time
+	media  *mediaCache
 	onLive LiveFunc
 	onGap  GapFunc
 }
@@ -67,10 +72,29 @@ func NewTelegramClient(setup Setup) *TelegramClient {
 }
 
 // Configure replaces options for the next session open. An open session is unchanged.
+// The media cache starts empty with the new options, so entries of another
+// session or another TTL never reach a caller.
 func (c *TelegramClient) Configure(opts Options) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.opts = opts
+	c.media = newMediaCache(opts, c.now)
+}
+
+// setClock replaces the cache clock. Tests use it to move the 15min window.
+func (c *TelegramClient) setClock(now func() time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = now
+}
+
+func (c *TelegramClient) mediaCache() *mediaCache {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.media == nil {
+		c.media = newMediaCache(c.opts, c.now)
+	}
+	return c.media
 }
 
 // Run opens the session and keeps it open until fn returns.

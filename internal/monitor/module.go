@@ -11,25 +11,33 @@ import (
 
 // Module syncs the session membership into chats.
 type Module struct {
-	store     contracts.ChatStore
-	dialogs   contracts.DialogSource
-	joiner    contracts.Joiner
-	history   contracts.HistorySource
-	publisher contracts.Publisher
-	mu        sync.Mutex
+	store      contracts.ChatStore
+	dialogs    contracts.DialogSource
+	joiner     contracts.Joiner
+	history    contracts.HistorySource
+	publisher  contracts.Publisher
+	withImages bool
+	images     contracts.ImageRegistry
+	mu         sync.Mutex
 }
 
 // NewModule builds the monitor. Missing required options panic at construction.
 func NewModule(opts module.ModuleOptions) *Module {
-	if err := opts.Require(module.FieldStore, module.FieldDialogs, module.FieldJoiner, module.FieldHistory, module.FieldPublisher); err != nil {
+	fields := []module.Field{module.FieldStore, module.FieldDialogs, module.FieldJoiner, module.FieldHistory, module.FieldPublisher}
+	if opts.WithImages {
+		fields = append(fields, module.FieldImages)
+	}
+	if err := opts.Require(fields...); err != nil {
 		panic(err)
 	}
 	return &Module{
-		store:     opts.Store,
-		dialogs:   opts.Dialogs,
-		joiner:    opts.Joiner,
-		history:   opts.History,
-		publisher: opts.Publisher,
+		store:      opts.Store,
+		dialogs:    opts.Dialogs,
+		joiner:     opts.Joiner,
+		history:    opts.History,
+		publisher:  opts.Publisher,
+		withImages: opts.WithImages,
+		images:     opts.Images,
 	}
 }
 
@@ -184,17 +192,37 @@ func (m *Module) publishOne(ctx context.Context, chat model.Chat, msg model.Hist
 		Title:         chat.Title,
 		Username:      chat.Username,
 	}
+	if m.withImages && msg.Image != nil {
+		id, err := m.images.Save(ctx, chat.PeerType, *chat.PeerID, msg.ID, now)
+		if err != nil {
+			return m.failWatermark(ctx, chat, now, err)
+		}
+		body.Image = &model.PublishedImage{
+			Path:   "/images/" + id,
+			Mime:   msg.Image.MimeType,
+			Width:  msg.Image.Width,
+			Height: msg.Image.Height,
+			Size:   msg.Image.Size,
+			Name:   msg.Image.FileName,
+		}
+	}
 	if err := m.publisher.Publish(ctx, body); err != nil {
-		var lastAt int64
-		if chat.LastMessageAt != nil {
-			lastAt = *chat.LastMessageAt
-		}
-		if saveErr := m.store.SaveWatermark(ctx, chat.ID, chat.LastMessageID, lastAt, now, err.Error()); saveErr != nil {
-			return saveErr
-		}
-		return nil
+		return m.failWatermark(ctx, chat, now, err)
 	}
 	return m.store.SaveWatermark(ctx, chat.ID, msg.ID, msg.Date, now, "")
+}
+
+// failWatermark records the failure without advancing the watermark, so the
+// message is retried on the next round.
+func (m *Module) failWatermark(ctx context.Context, chat model.Chat, now int64, cause error) error {
+	var lastAt int64
+	if chat.LastMessageAt != nil {
+		lastAt = *chat.LastMessageAt
+	}
+	if saveErr := m.store.SaveWatermark(ctx, chat.ID, chat.LastMessageID, lastAt, now, cause.Error()); saveErr != nil {
+		return saveErr
+	}
+	return nil
 }
 
 func (m *Module) joinPending(ctx context.Context, now int64) error {

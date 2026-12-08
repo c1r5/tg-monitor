@@ -33,9 +33,13 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-tgmonitor}:${POSTGRES_PASSWORD:-tgmonitor}@postgres:5432/${POSTGRES_DB:-tgmonitor}?sslmode=disable
       NATS_URL: nats://nats:4222
+    # Loopback: só o nginx do host alcança o servidor de imagens, o container
+    # não fica exposto direto na rede.
+    ports:
+      - "127.0.0.1:8099:8099"
     volumes:
       - ${HOME}/.tdl/data/${SESSION_NAME:-default}:/session/${SESSION_NAME:-default}
-    command: ["--session", "/session/${SESSION_NAME:-default}"]
+    command: ["--session", "/session/${SESSION_NAME:-default}", "--with-images", "--serve-images"]
 
 volumes:
   postgres_data:
